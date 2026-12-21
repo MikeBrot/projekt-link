@@ -163,7 +163,7 @@ class Style(
         const val GLASS = 0.88
 
         val THEME = Setting.Name("theme", "The Omarchy theme, by its directory name in ~/.local/share/omarchy/themes or ~/.config/omarchy/themes (yours win).")
-        val BACKGROUND = Setting.Name("background", "A file name from the theme's backgrounds/ or ~/.config/omarchy/backgrounds/<theme>/. Unset: the theme's first.")
+        val BACKGROUND = Setting.Name("background", "A file name from the theme's backgrounds/ or ~/.config/omarchy/backgrounds/<theme>/. Home doesn't show it while wallpaper names an animated one. Unset: the theme's first.")
 
         val APP_TILES = Setting.Flag("home.app-tiles", true, "Apps on home in a tile like a widget; false draws bare icons on the wallpaper.")
         val RECENT_APPS = Setting.Flag("home.recent-apps", true, "The strip of recently used apps above the prompt bar; what it shows is strip.owl in the widgets folder.")
@@ -226,6 +226,10 @@ class Style(
         val MONOCHROME_ICONS = Setting.Flag("icons.monochrome", false, "App icons as silhouettes in the accent color, as on Omarchy, rather than in their own colors.")
         val ICON_PACK = Setting.Name("icons.pack", "An installed icon pack's package name (Arcticons: \"com.donnnno.arcticons\") whose icons Android apps take; apps it doesn't cover keep their own. Unset: apps' own icons. Works with icons.monochrome.")
 
+        const val SMOOTH_ICONS = "smooth"
+        const val PIXEL_ICONS = "pixel"
+        val ICON_STYLE = Setting.Choice("icons.style", SMOOTH_ICONS, listOf(SMOOTH_ICONS, PIXEL_ICONS), "The launcher's own icons (buttons, weather, files, editor, voice and the app store) and its widgets': \"smooth\" as they always were, \"pixel\" drawn in pixels. Other apps' icons stay as they are.")
+
         val CORNER_SCALE = Setting.Number("corners.scale", 0.0, 0.0..2.0, "Multiplies every frame's corner radius: 0 square (Omarchy), 0.5 soft, 1 round like stock Android.")
 
         val STATUS_BAR = Bar("status-bar", "Android's status bar at the top of home")
@@ -233,6 +237,17 @@ class Style(
         val NAVIGATION_BAR = Bar("navigation-bar", "Android's gesture or button bar on home")
 
         const val SYSTEM_FONT = "system"
+
+        val WALLPAPER =
+            Setting.Name(
+                "wallpaper",
+                "An animated wallpaper on home in place of the background: a wallpaper \"name\" { } file's name in ~/.config/omalauncher/widgets, like \"wallpaper-aurora.owl\". Leave it out to show an image, which background picks. It shows once the launcher is Android's wallpaper, which only the user can set (settings › style › wallpaper).",
+            )
+        val LOCK_WALLPAPER =
+            Setting.Name(
+                "lock-wallpaper",
+                "The lock screen's wallpaper: an animated one's file name, like \"wallpaper-aurora.owl\"; \"background\" for the image background picks; or the file name of another image from the folders background takes them from. Unset: the same as home. It shows once the launcher is Android's wallpaper on the lock screen too, which only the user can set (settings › style › wallpaper).",
+            )
 
         val FONT = Setting.Text("font", SYSTEM_FONT, "The font family of the launcher's text and widgets: \"system\" is Android's monospace; fc-list :spacing=100 lists those Linux has.")
         val TERMINAL_FONT = Setting.Text("terminal.font", "JetBrains Mono", "The terminals' font family; fc-list :spacing=100 lists those installed.")
@@ -311,8 +326,8 @@ object StyleFile {
 
     val ALL: List<Setting<*>> =
         with(Style) {
-            listOf(THEME, BACKGROUND, FONT, APP_TILES, RECENT_APPS, APP_ANIMATION, EMPTY_PAGE_LEFT, EMPTY_PAGE_RIGHT, PARALLAX, PAGE_TURN, HOME_PAGE, COLUMNS, FORCE_SINGLE_PAGE, COVER_SCREEN, UNFOLDED_LAYOUT, UNFOLDED_COLUMNS, GAPS_IN, GAPS_OUT, TILE_OPACITY, TILE_FROST, TILE_BORDER_WIDTH, TILE_BORDER, TILE_BORDER_FOCUSED) +
-                listOf(SCREEN_GAPS_OUT, SCREEN_BORDER_WIDTH, SCREEN_WRAP, KEYBAR_GAPS_OUT, KEYBAR_BORDER_WIDTH, MONOCHROME_ICONS, ICON_PACK, CORNER_SCALE) +
+            listOf(THEME, BACKGROUND, WALLPAPER, LOCK_WALLPAPER, FONT, APP_TILES, RECENT_APPS, APP_ANIMATION, EMPTY_PAGE_LEFT, EMPTY_PAGE_RIGHT, PARALLAX, PAGE_TURN, HOME_PAGE, COLUMNS, FORCE_SINGLE_PAGE, COVER_SCREEN, UNFOLDED_LAYOUT, UNFOLDED_COLUMNS, GAPS_IN, GAPS_OUT, TILE_OPACITY, TILE_FROST, TILE_BORDER_WIDTH, TILE_BORDER, TILE_BORDER_FOCUSED) +
+                listOf(SCREEN_GAPS_OUT, SCREEN_BORDER_WIDTH, SCREEN_WRAP, KEYBAR_GAPS_OUT, KEYBAR_BORDER_WIDTH, MONOCHROME_ICONS, ICON_PACK, ICON_STYLE, CORNER_SCALE) +
                 listOf(STATUS_BAR_SHOWN) + STATUS_BAR.all + NAVIGATION_BAR.all + listOf(TERMINAL_BUILT_IN, TERMINAL_FONT, TERMINAL_TEXT, TERMINAL_SUGGESTIONS, TERMINAL_SPLASH, KEYBOARD_BUTTON, SWIPE_UP, SWIPE_DOWN, DOUBLE_TAP)
         }
 

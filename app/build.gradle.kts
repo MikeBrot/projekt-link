@@ -26,8 +26,8 @@ android {
         applicationId = "de.projektlink.omalauncher"
         minSdk = 29
         targetSdk = 37
-        versionCode = 100
-        versionName = "1.20.0-link"
+        versionCode = 20100
+        versionName = "2.1.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 

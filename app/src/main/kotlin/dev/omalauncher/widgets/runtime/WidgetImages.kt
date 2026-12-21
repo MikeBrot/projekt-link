@@ -3,7 +3,7 @@ package dev.omalauncher.widgets.runtime
 import android.graphics.Bitmap
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.graphics.asImageBitmap
-import dev.omalauncher.ui.decodeSampled
+import dev.omalauncher.graphics.decodeSampled
 import dev.omalauncher.widgets.lang.Program
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +72,7 @@ internal class WidgetImages(
         if (src.startsWith("app:")) return services.appIcon(src.removePrefix("app:"))?.let { WidgetImage.Raster(it) }
         if (src.startsWith("icon:")) return services.launcherIcon(src.removePrefix("icon:"))?.let { WidgetImage.Raster(it) }
         if (src.startsWith("mask:")) return services.launcherMask(src.removePrefix("mask:"))?.let { WidgetImage.Raster(it) }
+        if (src.startsWith("pixel:")) return services.pixelIcon(src.removePrefix("pixel:"))?.let { WidgetImage.Pixels(it) }
         if (src.startsWith("media:")) {
             val art = services.androidImage(src) ?: return null
             mediaArt?.takeIf { it.first === art }?.let { return it.second }

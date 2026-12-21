@@ -66,13 +66,15 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -88,6 +90,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import dev.omalauncher.linux.JobState
+import dev.omalauncher.theme.LauncherStyle
+import dev.omalauncher.theme.Palette
 
 @Composable
 fun OverlayPanel(
@@ -221,7 +225,7 @@ fun BackTitle(
 
 @Composable
 fun PanelIcon(
-    icon: ImageVector,
+    icon: Painter,
     description: String,
     rotation: Float = 0f,
     onClick: () -> Unit,
@@ -327,6 +331,7 @@ fun <T> ChoicePopup(
     label: (T) -> String,
     minWidth: Dp = 180.dp,
     sublabel: ((T) -> String?)? = null,
+    icon: ((T) -> ImageBitmap?)? = null,
     footer: @Composable ColumnScope.() -> Unit = {},
 ) {
     Popup(popupPositionProvider = position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
@@ -355,6 +360,13 @@ fun <T> ChoicePopup(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         BasicText(if (current) "● " else "  ", style = Mono.copy(color = Palette.accent))
+                        if (icon != null) {
+                            Box(Modifier.padding(end = 10.dp).size(24.dp)) {
+                                icon(option)?.let {
+                                    Image(it, null, Modifier.size(24.dp), colorFilter = if (LauncherStyle.monochromeIcons) ColorFilter.tint(Palette.accent) else null)
+                                }
+                            }
+                        }
                         Column(Modifier.weight(1f)) {
                             BasicText(label(option), style = Mono.copy(color = if (current) Palette.accent else Palette.foreground))
                             sublabel?.invoke(option)?.let { BasicText(it, style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small)) }
@@ -381,7 +393,33 @@ fun Symbol(
     fontSize: TextUnit = TextSize.Body,
 ) {
     val turned = glyph == Glyph.ChevronRight && LocalLayoutDirection.current == LayoutDirection.Rtl
-    BasicText(glyph, if (turned) modifier.scale(scaleX = -1f, scaleY = 1f) else modifier, style = Mono.copy(color = color, fontSize = fontSize, fontFamily = NerdSymbols))
+    val shown = if (turned) modifier.scale(scaleX = -1f, scaleY = 1f) else modifier
+    val pixel = Glyph.PIXEL[glyph]
+    if (LauncherStyle.pixelIcons && pixel != null) return PixelMark(pixel, color, shown, fontSize)
+    BasicText(glyph, shown, style = Mono.copy(color = color, fontSize = fontSize, fontFamily = NerdSymbols))
+}
+
+@Composable
+private fun PixelMark(
+    pixel: String,
+    color: Color,
+    modifier: Modifier,
+    fontSize: TextUnit,
+) {
+    val side = with(LocalDensity.current) { fontSize.toDp() } * 1.2f
+    Image(rememberPixelPainter(pixel), null, modifier.size(side), colorFilter = ColorFilter.tint(color))
+}
+
+@Composable
+fun Mark(
+    text: String,
+    pixel: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = TextSize.Body,
+) {
+    if (LauncherStyle.pixelIcons) return PixelMark(pixel, color, modifier, fontSize)
+    BasicText(text, modifier, style = Mono.copy(color = color, fontSize = fontSize))
 }
 
 @Composable

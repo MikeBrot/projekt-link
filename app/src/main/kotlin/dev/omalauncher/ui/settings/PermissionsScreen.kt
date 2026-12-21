@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.omalauncher.net.LocalNetwork
 import dev.omalauncher.R
-import dev.omalauncher.system.ScreenLock
+import dev.omalauncher.ScreenAgent
 import dev.omalauncher.Runtime
 import dev.omalauncher.system.declares
 import dev.omalauncher.system.hasPermission
@@ -34,7 +34,7 @@ import dev.omalauncher.ui.ActionsRow
 import dev.omalauncher.ui.BracketAction
 import dev.omalauncher.ui.Mono
 import dev.omalauncher.ui.OverlayPanel
-import dev.omalauncher.ui.Palette
+import dev.omalauncher.theme.Palette
 import dev.omalauncher.ui.ReadingWidth
 import dev.omalauncher.ui.TextSize
 import dev.omalauncher.ui.appDetails
@@ -64,6 +64,7 @@ fun PermissionsScreen(
         tick++
         runtime.location.recheck()
         runtime.calendar.recheck()
+        runtime.steps.recheck()
         runtime.widgets.calls.recheck()
         runtime.widgets.sms.recheck()
         runtime.widgets.airpods.recheck()
@@ -83,6 +84,7 @@ fun PermissionsScreen(
     val askMic = rememberAskPermission(Manifest.permission.RECORD_AUDIO, then = answered)
     val askLocation = rememberAskPermission(Manifest.permission.ACCESS_COARSE_LOCATION, then = answered)
     val askCalendar = rememberAskPermission(Manifest.permission.READ_CALENDAR, then = answered)
+    val askSteps = rememberAskPermission(Manifest.permission.ACTIVITY_RECOGNITION, then = answered)
     val askCallLog = rememberAskPermission(Manifest.permission.READ_CALL_LOG, then = answered)
     val askContacts = rememberAskPermission(Manifest.permission.READ_CONTACTS, then = answered)
     val askCalling = rememberAskPermission(Manifest.permission.CALL_PHONE, then = answered)
@@ -122,6 +124,17 @@ fun PermissionsScreen(
                     askCalendar,
                     appDetails,
                 ),
+                if (context.declares(Manifest.permission.ACTIVITY_RECOGNITION)) {
+                    Permission(
+                        R.string.permissions_steps,
+                        stringResource(R.string.permissions_steps_uses),
+                        context.hasPermission(Manifest.permission.ACTIVITY_RECOGNITION),
+                        askSteps,
+                        appDetails,
+                    )
+                } else {
+                    null
+                },
                 if (context.declares(Manifest.permission.READ_CALL_LOG)) {
                     Permission(
                         R.string.permissions_call_log,
@@ -144,12 +157,12 @@ fun PermissionsScreen(
                 } else {
                     null
                 },
-                if (runtime.gestures.canLock) {
-                    val accessibility: () -> Unit = { runCatching { context.startActivity(ScreenLock.settings()) } }
+                if (ScreenAgent.declared(context)) {
+                    val accessibility: () -> Unit = { runCatching { context.startActivity(ScreenAgent.settings()) } }
                     Permission(
-                        R.string.permissions_screen_lock,
-                        stringResource(R.string.permissions_screen_lock_uses),
-                        ScreenLock.on,
+                        R.string.permissions_screen_agent,
+                        stringResource(R.string.permissions_screen_agent_uses),
+                        ScreenAgent.on,
                         accessibility,
                         accessibility,
                     )

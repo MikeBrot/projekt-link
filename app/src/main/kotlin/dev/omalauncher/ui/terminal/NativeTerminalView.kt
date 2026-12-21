@@ -20,6 +20,8 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.EditText
 import android.widget.OverScroller
 import androidx.annotation.MainThread
 import androidx.core.graphics.withScale
@@ -493,21 +495,41 @@ class NativeTerminalView(
             Vt.CURSOR_UNDERLINE -> canvas.drawRect(l, b - thin, r, b, fill)
             else -> {
                 canvas.drawRect(l, t, r, b, fill)
-                val text = cells.text(i)
-                if (text.isNotEmpty() && text != " ") {
-                    val f = cells.flags[i]
-                    val paint = paints[(if (f.has(Cells.BOLD)) 1 else 0) or (if (f.has(Cells.ITALIC)) 2 else 0)]
-                    paint.color = colors.cursorText
-                    canvas.withTranslation(0f, t) {
-                        if (BoxDrawing.handles(cells.codepoints[i]) && !cells.isCluster(i)) {
-                            BoxDrawing.draw(this, cells.codepoints[i], l, 0f, r - l, cellHeight.toFloat(), paint)
-                        } else {
-                            drawGlyph(this, text, l, r - l, paint)
-                        }
-                    }
-                }
+                drawCursorGlyph(canvas, i, span, l, t)
             }
         }
+    }
+
+    private fun drawCursorGlyph(
+        canvas: Canvas,
+        i: Int,
+        span: Int,
+        l: Float,
+        t: Float,
+    ) {
+        val atlas = atlas ?: return
+        val cp = cells.codepoints[i]
+        val f = cells.flags[i]
+        val text = if (f.has(Cells.CLUSTER)) cells.text(i) else null
+        if (text == null && (cp == 0 || cp == ' '.code)) return
+        if (text != null && (text.isEmpty() || text == " ")) return
+        val face = (if (f.has(Cells.BOLD)) 1 else 0) or (if (f.has(Cells.ITALIC)) 2 else 0)
+        var slot = atlas.find(cp, text, face, span)
+        if (slot == -1) slot = newGlyph(atlas, cp, text, face, span)
+        if (slot == -1) return
+        if (vertColors.size < 6) {
+            verts = FloatArray(12)
+            texs = FloatArray(12)
+            vertColors = IntArray(6)
+        }
+        val cw = cellWidth.toFloat()
+        val ch = cellHeight.toFloat()
+        val sx = GlyphAtlas.slotX(slot).toFloat()
+        val sy = GlyphAtlas.slotY(slot).toFloat()
+        val tint = if (slot and GlyphAtlas.COLORED != 0) colors.cursorText or 0x00ffffff else colors.cursorText
+        quads = 0
+        quad(l, t, l + span * cw, t + ch, sx, sy, sx + span * cw, sy + ch, tint)
+        canvas.drawVertices(Canvas.VertexMode.TRIANGLES, 12, verts, 0, texs, 0, vertColors, 0, null, 0, 0, atlas.paint)
     }
 
     private fun drawComposing(canvas: Canvas) {
@@ -866,6 +888,13 @@ class NativeTerminalView(
         }
     }
 
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.className = EditText::class.java.name
+        info.isEditable = true
+        info.text = cells.text()
+    }
+
     override fun performClick(): Boolean {
         super.performClick()
         onTap()
@@ -963,6 +992,7 @@ class NativeTerminalView(
     // Last, once every field above has its value: measuring fills the paints glyphs are drawn with.
     init {
         isFocusable = false
+        isClickable = true
         measureCells()
     }
 

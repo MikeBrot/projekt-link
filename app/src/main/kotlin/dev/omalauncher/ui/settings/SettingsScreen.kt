@@ -5,6 +5,7 @@ import android.app.role.RoleManager
 import android.content.Intent
 import android.provider.Settings
 import androidx.annotation.StringRes
+import androidx.annotation.WorkerThread
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -15,7 +16,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import dev.omalauncher.net.GitHubStars
 import dev.omalauncher.system.openUrl
 import dev.omalauncher.ui.frame
@@ -36,12 +36,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -59,6 +62,7 @@ import dev.omalauncher.widgets.Market
 import dev.omalauncher.widgets.WidgetEngine
 import dev.omalauncher.widgets.market.CatalogEntry
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import dev.omalauncher.ui.BelowAnchorEnd
 import dev.omalauncher.ui.BracketAction
@@ -67,7 +71,7 @@ import dev.omalauncher.ui.Glyph
 import dev.omalauncher.ui.JobLog
 import dev.omalauncher.ui.Mono
 import dev.omalauncher.ui.OverlayPanel
-import dev.omalauncher.ui.Palette
+import dev.omalauncher.theme.Palette
 import dev.omalauncher.ui.ReadingWidth
 import dev.omalauncher.ui.Symbol
 import dev.omalauncher.ui.TextSize
@@ -91,10 +95,12 @@ fun SettingsScreen(
     onPermissions: () -> Unit,
     onComputers: () -> Unit,
     onHallOfFame: () -> Unit,
+    onBackup: () -> Unit,
 ) {
     val context = LocalContext.current
     val linux by runtime.bootstrap.state.collectAsState()
     val installed = linux == LinuxState.Installed && !runtime.linuxStopped
+    val missingApps by produceState(0, installed, runtime.pacman.revision.intValue, runtime.widgets.missing.toMap()) { value = if (installed) runtime.missingApps.count() else 0 }
     var localNetworkMissing by remember { mutableStateOf(LocalNetwork.missing(context)) }
     // Once Android won't show its dialog any more, the switch is in the app's own settings.
     val askLocalNetwork = rememberAskPermission(LocalNetwork.PERMISSION) { localNetworkMissing = !it }
@@ -147,7 +153,7 @@ fun SettingsScreen(
                 } else {
                     SettingsRow(R.string.settings_agents, needsLinux, onLinux)
                 },
-                SettingsRow(R.string.settings_packages, if (installed) stringResource(R.string.settings_packages_subtitle) else needsLinux, if (installed) onPackages else onLinux),
+                SettingsRow(R.string.settings_packages, if (!installed) needsLinux else if (missingApps > 0) stringResource(R.string.settings_packages_missing, missingApps) else stringResource(R.string.settings_packages_subtitle), if (installed) onPackages else onLinux),
                 SettingsRow(R.string.link_computers_title, linkedComputersStatus(runtime), onComputers),
                 if (notHome) {
                     SettingsRow(R.string.settings_home_app, stringResource(R.string.settings_home_app_subtitle)) {
@@ -164,6 +170,7 @@ fun SettingsScreen(
                     null
                 },
                 SettingsRow(R.string.settings_permissions, stringResource(R.string.settings_permissions_subtitle), onPermissions),
+                SettingsRow(R.string.backup_title, stringResource(R.string.backup_subtitle), onBackup),
                 SettingsRow(R.string.settings_android, stringResource(R.string.settings_android_subtitle)) {
                     context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 },
@@ -265,8 +272,13 @@ private fun UpdatesBox(
         markets.forEach { it.refreshIfStale() }
     }
     val linuxPending = linux && (updates.pending?.count ?: 0) > 0
-    val pending = markets.flatMap { m -> m.updates.map { m to it } }
-    val (held, ready) = pending.partition { (m, e) -> m.edited(e) }
+    val marketUpdates by produceState(MarketUpdates(emptyList(), emptyList()), markets) {
+        snapshotFlow { markets.map { it.entries to it.installed.toMap() } to engine.specs.toList() }.collectLatest {
+            value = withContext(Dispatchers.IO) { marketUpdates(markets) }
+        }
+    }
+    val (held, ready) = marketUpdates
+    val pending = held + ready
     val busy = updates.job is JobState.Working || updates.checking || engine.updating || markets.any { it.loading } || launcher.checking
     val widgets = pending.isNotEmpty() || engine.updating || engine.updateError != null
     val launcherShown = launcher.available || launcher.failed
@@ -332,26 +344,45 @@ private fun LinuxUpdatesRows(runtime: Runtime) {
     JobLog(job)
 }
 
+private class MarketUpdate(
+    val entry: CatalogEntry,
+    val from: String?,
+) {
+    val line get() = "${entry.name} $from → ${entry.version}"
+}
+
+private data class MarketUpdates(
+    val held: List<MarketUpdate>,
+    val ready: List<MarketUpdate>,
+)
+
+@WorkerThread
+private fun marketUpdates(markets: List<Market>): MarketUpdates {
+    val (held, ready) = markets.flatMap { m -> m.updates.map { m to it } }.partition { (m, e) -> m.edited(e) }
+    fun lines(updates: List<Pair<Market, CatalogEntry>>) = updates.map { (m, e) -> MarketUpdate(e, m.installedVersion(e)?.version) }
+    return MarketUpdates(lines(held), lines(ready))
+}
+
 @Composable
 private fun WidgetUpdatesRows(
     engine: WidgetEngine,
     markets: List<Market>,
-    ready: List<Pair<Market, CatalogEntry>>,
-    held: List<Pair<Market, CatalogEntry>>,
+    ready: List<MarketUpdate>,
+    held: List<MarketUpdate>,
 ) {
     val checking = markets.any { it.loading }
     val lines =
         when {
             engine.updating -> listOf(stringResource(R.string.settings_updating))
             checking -> listOf(stringResource(R.string.settings_checking))
-            ready.isNotEmpty() || held.isNotEmpty() -> ready.map { (m, e) -> "${e.name} ${m.installedVersion(e)?.version} → ${e.version}" }
+            ready.isNotEmpty() || held.isNotEmpty() -> ready.map { it.line }
             markets.any { it.error != null } -> listOf(stringResource(R.string.settings_store_unreachable))
             markets.any { it.refreshedAt == 0L } -> listOf(stringResource(R.string.settings_not_checked))
             else -> listOf(stringResource(R.string.settings_up_to_date, ago(markets.minOf { it.refreshedAt })))
         }
     UpdateLines(lines, ready.isNotEmpty() && !engine.updating && !checking, engine::updateAll)
     if (!engine.updating && !checking && held.isNotEmpty()) {
-        val names = held.joinToString { (m, e) -> "${e.name} ${m.installedVersion(e)?.version} → ${e.version}" }
+        val names = held.joinToString { it.line }
         BasicText(stringResource(R.string.settings_updates_held, names), style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small))
     }
     engine.updateError?.let { BasicText(it, style = Mono.copy(color = Palette.red, fontSize = TextSize.Small), maxLines = 3) }
@@ -410,7 +441,7 @@ private fun CommunityChips(
 
 @Composable
 private fun CommunityChip(
-    icon: ImageVector,
+    icon: Painter,
     label: String,
     onClick: () -> Unit,
 ) {

@@ -213,4 +213,9 @@
     <string name="linux_app_removes_package">นำแพ็กเกจ %1$s และสิ่งที่มีเพียงแพ็กเกจนี้ต้องใช้ออก</string>
     <string name="linux_app_deletes_file">ลบ %1$s</string>
     <string name="linux_app_uninstall_failed">ถอนการติดตั้ง %1$s ไม่ได้</string>
+    <string name="licenses_use_digital_eye">วอลเปเปอร์เคลื่อนไหวโดย daniil43ru</string>
+    <string name="licenses_use_jetbrains_mono">ตัวเลขในวอลเปเปอร์ digital eye</string>
+    <string name="packages_missing">ขาด (%1$d)</string>
+    <string name="packages_missing_about">จากการนำเข้า หรือวิดเจ็ตของคุณต้องใช้</string>
+    <string name="packages_missing_forget">ลืมรายการ</string>
 </resources>

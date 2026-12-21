@@ -41,6 +41,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -51,7 +52,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -72,6 +73,9 @@ import dev.omalauncher.Runtime
 import dev.omalauncher.linux.GuestFs
 import dev.omalauncher.linux.shellQuote
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import dev.omalauncher.ui.BracketAction
@@ -82,7 +86,7 @@ import dev.omalauncher.ui.KeyGap
 import dev.omalauncher.ui.KeyRowHeight
 import dev.omalauncher.ui.LeftToRight
 import dev.omalauncher.ui.Mono
-import dev.omalauncher.ui.Palette
+import dev.omalauncher.theme.Palette
 import dev.omalauncher.ui.PanelFrame
 import dev.omalauncher.ui.PanelGap
 import dev.omalauncher.ui.panelInsets
@@ -368,12 +372,14 @@ private fun Gutter(
     val measurer = rememberTextMeasurer(cacheSize = GutterNumbers)
     val density = LocalDensity.current
     val style = Mono.copy(color = Palette.muted, fontSize = TextSize.Large)
-    val text = state.text
-    val starts = remember(text) { lineStarts(text) }
-    val width = with(density) { measurer.measure("0".repeat(starts.size.toString().length), style).size.width.toDp() } + 8.dp
-    val cursor = state.selection.start
+    val starts by produceState(IntArray(0), state) {
+        snapshotFlow { state.text }.conflate().map { lineStarts(it) }.flowOn(Dispatchers.Default).collect { value = it }
+    }
+    val digits = starts.size.toString().length
+    val width = remember(digits, style, density) { with(density) { measurer.measure("0".repeat(digits), style).size.width.toDp() } + 8.dp }
     Canvas(modifier.width(width).reachLeft(GutterReach).clipToBounds()) {
         val l = layout() ?: return@Canvas
+        val cursor = state.selection.start
         // The layout trails an edit by a frame; draw only lines it already has.
         val length = l.layoutInput.text.length
         val top = scroll.value.toFloat()
@@ -403,7 +409,7 @@ private fun Modifier.reachLeft(by: Dp) =
 
 private class EditorKey(
     val label: String,
-    val icon: ImageVector? = null,
+    val icon: Painter? = null,
     val rotation: Float = 0f,
     val repeats: Boolean = false,
     val action: () -> Unit,

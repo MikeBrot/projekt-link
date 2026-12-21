@@ -4,6 +4,70 @@ The most important changes in each release. The Play Store notes for a release
 are in `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
 Dates are when the build was uploaded to Play.
 
+## 2.1.0 (versionCode 60) – 2026-12-20
+
+- Home, widgets, style and settings can be exported to a file and imported in another install, such as when switching
+  from Google Play to GitHub: settings › backup. Your other widgets stay, and passwords and keys saved in widgets can
+  come along, locked with a password (#57).
+- An export can list the Linux apps you installed, and settings › packages installs everything that's missing at once,
+  after an import or when widgets need it.
+- The prompt bar's agent menu shows each agent's icon.
+- A long press in a face, app or panel goes to the nearest node with `onLongPress`, also from a child with only
+  `onTap`, instead of opening the home menu.
+- Fix: adding a widget crashed the launcher when the widgets folder was missing. A widget that keeps rebuilding a
+  colored 3D model filled the memory until the launcher crashed. Themes and wallpapers stayed missing after a failed
+  download until the next start.
+
+## 2.0.0 (versionCode 59) – 2026-12-18
+
+- Only in the version from GitHub and F-Droid, once its accessibility service is turned on: agents in Linux can see
+  and use the phone's screen with `omalauncher screen`, asking before they tap or type in an app, and the voice bubble
+  floats over other apps (#569).
+- Agents know what they can do on the phone, such as using its screen where the launcher can, and say so when asked.
+- The launcher's icons can be drawn in pixels (`icons.style = "pixel"`, or settings › style › launcher icons), and
+  widgets can follow with `pixelIcons` and `"pixel:gear"` (owl 34).
+- The voice orb is drawn as dithered pixel art, and turns into a green ring while it listens.
+- The terminal's key bar has a shift key, for Shift+Tab and Shift+Enter.
+- A new example widget, trail, shows a walk in pixel art.
+- Play: steps aren't counted for now; `android.steps` reads available false.
+- Fix: downloading Parakeet, the offline speech model, could never finish (#561). App search stayed empty when Android
+  listed no apps as the launcher started (#565). The animated wallpaper crashed on Galaxy Z Folds and some Vivo
+  phones. The screen outline was drawn too small on phones that report a wrong screen shape (#573).
+
+## 1.22.0 (versionCode 58) – 2026-12-16
+
+- Widgets read the phone's sensors (owl 33): which way it points (`android.compass`), the steps walked today
+  (`android.steps`, once allowed), the barometer, light, temperature and humidity (`android.environment`), and how it's
+  moved, shaken and turned (`android.acceleration`, `on a.shakes`, spin in `android.motion`). Agents in Linux read
+  the same with `omalauncher environment` and `omalauncher steps`, and get compass, pedometer, shake-dice and
+  barometer examples (#516, #481, #392).
+- Smoother: home, its menu, settings › style, the widget store's search, files, voice and the editor no longer do
+  their disk and layout work on the main thread, and animated widgets draw their text and moving paths with less
+  work each frame.
+- Linux apps on a 90 Hz screen run at 60 fps instead of 45.
+- The first terminal after a launcher start no longer waits for fontconfig, and a burst of program output no longer
+  holds up typing.
+- Fix: the launcher crashed at start on a Galaxy S22 Ultra; a 3D widget that runs out of memory shows an error
+  instead of taking the launcher down.
+
+## 1.21.0 (versionCode 57) – 2026-12-15
+
+- Animated wallpapers for home and the lock screen: four come with the launcher (northern lights, pixel mountains, a
+  jellyfish and daniil43ru's digital eye), settings › style › wallpaper gives each screen an image or an animated one,
+  and agents can write more (`wallpaper "name" { }`, owl 32). They hold still with battery saver on.
+- The launcher comes in Traditional Chinese, Thai, Czech and Hungarian, with their own store listings.
+- Linux apps can be uninstalled from the drawer with a long press. Popular terminal apps are in the drawer as soon as
+  they're installed, with icons drawn in ASCII, and omaterminal is there too.
+- The app store can go on home like any other app (launcher:store, owl 32).
+- Terminals open faster: the launch animation ends as soon as the app has something to show.
+- Settings and the stores open without a stutter when their frame fills the screen.
+- Typing in home's terminal with the phone on its side shows the line being typed.
+- Fix: a widget with a long Shader froze the launcher as it opened (#527), and one whose Shader crashes the graphics
+  driver no longer takes the launcher down at every start; scrolling through the installed packages could crash
+  (#528); opening voice settings could freeze (#529).
+- Linux: setup no longer downloads cliamp; phones that have it keep it. The built-in terminal runs on
+  libghostty-vt 1.1.0.
+
 ## 1.20.0 (versionCode 56) – 2026-12-12
 
 - Home's pages can turn like paper: style › home screen › page turn › curl bends the sheet over as you swipe

@@ -144,7 +144,9 @@ internal val SINCE =
         mapOf("launcher(\"lock\")" to 30) +
         listOf("screenRadius", RADIUS_SCREEN).associateWith { 31 } +
         listOf("pickImage", PICK_INTO_STATE).associateWith { 31 } +
-        mapOf(STORE_ACTION to 32)
+        mapOf(STORE_ACTION to 32, WALLPAPER_FILE to 32) +
+        listOf("android.acceleration", "android.environment", "android.compass", "android.steps", "steps", "android.motion.spin").associateWith { 33 } +
+        mapOf("pixelIcons" to 34)
 
 const val STORE_APP = "launcher:store"
 
@@ -191,6 +193,8 @@ internal const val PANEL_KEYBOARD = "panel keyboard"
 internal const val KEYBAR_FILE = "keybar \"…\" { }"
 
 internal const val STRIP_FILE = "strip \"…\" { }"
+
+internal const val WALLPAPER_FILE = "wallpaper \"…\" { }"
 
 internal const val QUERY = "query"
 
@@ -265,9 +269,9 @@ internal val TRIGGER_PARAMS = mapOf("on" to listOf("value", "old"))
 val SPEECH_ANYWHERE = setOf("stop", "cancel")
 
 /** Asked for only from a tap, never a press or a trigger: the compiler and WidgetInstance both check. */
-val ASKS = setOf("location", "calendar", "airpods", "volume", "calls", "sms")
+val ASKS = setOf("location", "calendar", "airpods", "volume", "calls", "sms", "steps")
 
-internal val ANDROID = setOf("battery", "device", "media", "notifications", "volume", "system", "network", "power", "sim", "alarm", "modes", "apps", "agents", "recent", "drawer", "modifiers", "speech", "location", "airpods", "calendar", "motion", "strip", "calls", "sms")
+internal val ANDROID = setOf("battery", "device", "media", "notifications", "volume", "system", "network", "power", "sim", "alarm", "modes", "apps", "agents", "recent", "drawer", "modifiers", "speech", "location", "airpods", "calendar", "motion", "strip", "calls", "sms", "acceleration", "environment", "compass", "steps")
 
 internal class Words(
     val words: Set<String>,
@@ -344,6 +348,7 @@ internal val ACTION_WORDS =
         "speech" to setOf("start", "stop", "toggle", "cancel").let { Words(it, "speech takes ${it.joinToString()}; what's heard is in source x = android.speech") },
         "latch" to KeyNames.latches.toSet().let { Words(it, "latch takes ${it.joinToString()}, and optionally once, locked or off") },
         "location" to setOf("request").let { Words(it, "location takes request; where the phone is is in source x = android.location") },
+        "steps" to setOf("request").let { Words(it, "steps takes request; the steps are in source x = android.steps") },
         "calendar" to
             Words(
                 setOf("request", "open"),
@@ -387,7 +392,7 @@ internal val ACTION_WORDS =
             ),
     )
 
-internal val TILE = setOf("cols", "rows", "tileWidth", "tileHeight", "screenWidth", "screenHeight", "screenInset", "screenTop", "screenLeft", "screenRight", "screenRadius", "corners", "gapsIn", "gapsOut", "borderWidth", "tileOpacity", "tileFrost")
+internal val TILE = setOf("cols", "rows", "tileWidth", "tileHeight", "screenWidth", "screenHeight", "screenInset", "screenTop", "screenLeft", "screenRight", "screenRadius", "corners", "gapsIn", "gapsOut", "borderWidth", "tileOpacity", "tileFrost", "pixelIcons")
 
 internal val NUMBERS = setOf("int", "round", "floor", "ceil", "abs", "fixed", "len", "count", "sum", "min", "max", "clamp")
 

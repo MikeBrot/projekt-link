@@ -3,13 +3,17 @@ package dev.omalauncher.ui
 import android.view.Surface
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 class ScreenShapeTest {
@@ -18,6 +22,24 @@ class ScreenShapeTest {
         assertEquals(listOf(10f, 20f, 20f, 10f), turnedCorners(10f, 20f, Surface.ROTATION_90))
         assertEquals(listOf(20f, 20f, 10f, 10f), turnedCorners(10f, 20f, Surface.ROTATION_180))
         assertEquals(listOf(20f, 10f, 10f, 20f), turnedCorners(10f, 20f, Surface.ROTATION_270))
+    }
+
+    @Test fun aDisplayWithoutAShapeSpecFallsBackToTheCorners() {
+        val emptyPathString = { throw IllegalArgumentException("Path string cannot be empty.") }
+        assertNull(unlessSpecEmpty(0, emptyPathString))
+        assertNull(unlessSpecEmpty(-1, emptyPathString))
+        assertEquals("M0,0", unlessSpecEmpty(4) { "M0,0" })
+    }
+
+    @Test fun aSpecAndroidCantReadFallsBackToTheCorners() {
+        assertNull(unlessSpecEmpty(4) { throw IllegalArgumentException("Path string cannot be empty.") })
+    }
+
+    @Test fun aShapeThatIsntTheWindowsSizeIsIgnored() {
+        assertTrue(spansWindow(Rect(0f, 0f, 1440f, 3120f), 1440, 3120))
+        assertTrue(spansWindow(Rect(0f, 0f, 1439.5f, 3119.5f), 1440, 3120))
+        assertTrue(!spansWindow(Rect(0f, 0f, 1000f, 1000f), 1440, 3120))
+        assertTrue(!spansWindow(Rect(0f, 0f, 1080f, 2400f), 1440, 3168))
     }
 
     @Test fun anyNodeGetsTheScreensCornerRadii() {
@@ -45,6 +67,22 @@ class ScreenShapeTest {
         val anticlockwise = insetOutline(listOf(OutlinePoint(Offset(1080f, 500f), Offset(0f, -1f))), center, 5f, 2f).single()
         assertEquals(Offset(1075f, 500f), clockwise)
         assertEquals(Offset(1075f, 500f), anticlockwise)
+    }
+
+    @Test fun straightSidesKeepOnlyTheirEnds() {
+        val side = List(1000) { OutlinePoint(Offset(it.toFloat(), 0f), Offset(1f, 0f)) }
+        val down = List(1000) { OutlinePoint(Offset(1000f, it.toFloat()), Offset(0f, 1f)) }
+        val back = List(1000) { OutlinePoint(Offset(1000f - it, 1000f), Offset(-1f, 0f)) }
+        val up = List(1000) { OutlinePoint(Offset(0f, 1000f - it), Offset(0f, -1f)) }
+        val kept = withoutStraightRuns(side + down + back + up)
+        assertEquals(8, kept.size)
+        assertEquals(listOf(0f, 999f), kept.take(2).map { it.position.x })
+    }
+
+    @Test fun roundCornersKeepTheirPoints() {
+        val r = 138f
+        val corner = List(217) { (it / r).let { a -> OutlinePoint(Offset(r * cos(a), r * sin(a)), Offset(-sin(a), cos(a))) } }
+        assertEquals(corner.size, withoutStraightRuns(corner).size)
     }
 
     @Test fun noBorderHasNoRing() {

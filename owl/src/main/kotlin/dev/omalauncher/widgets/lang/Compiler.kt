@@ -13,7 +13,7 @@ class Compiler private constructor(
 
         const val MAX_SCREEN_NODES = 1000
 
-        const val LEVEL = 32
+        const val LEVEL = 34
         private const val MAX_ASSET_BYTES = 2 shl 20
 
         private const val MAX_PAGE = 1000
@@ -213,6 +213,8 @@ class Compiler private constructor(
 
     private var needs: Triple<Int, String, Int>? = null
 
+    private var watched: String? = null
+
     private fun since(
         feature: String,
         pos: Int,
@@ -234,6 +236,7 @@ class Compiler private constructor(
         val level = levelField?.let { constant(it.value, "meta values").num()?.toInt() ?: fail("owl: takes a number, like owl: 1", it.pos) } ?: 1
         if (level > LEVEL) fail("this widget needs owl $level; the launcher supports up to $LEVEL, so update the launcher", levelField!!.pos)
         if (body.animations.isNotEmpty()) fail("animate belongs inside a node", body.animations[0].pos)
+        if (ast.kind == OwlKind.Wallpaper) checkWallpaper(body)
         if (ast.kind == OwlKind.Widget || isFace) {
             for (h in body.handlers) if (h.name != "onTap") fail("a ${ast.kind.word} only takes onTap at the top level", h.pos)
         }
@@ -284,6 +287,7 @@ class Compiler private constructor(
         if (ast.kind == OwlKind.App) return app(body, meta, level, requires, globals.map { it!! }, triggers)
         if (ast.kind == OwlKind.Panel) return panel(body, meta, level, requires, globals.map { it!! }, triggers)
         if (ast.kind == OwlKind.Keybar || ast.kind == OwlKind.Strip) return bar(body, meta, level, requires, globals.map { it!! }, triggers)
+        if (ast.kind == OwlKind.Wallpaper) return wallpaper(body, meta, level, globals.map { it!! }, triggers)
         val allowed = if (isFace) FACE_PROPS else WIDGET_PROPS
         for (p in body.props) {
             if (p.name !in allowed) fail("unknown ${ast.kind.word} property '${p.name}' (${allowed.joinToString()})", p.pos)
@@ -559,6 +563,46 @@ class Compiler private constructor(
         )
     }
 
+    private fun wallpaper(
+        body: Body,
+        meta: Map<String, Value>,
+        level: Int,
+        globals: List<Global>,
+        triggers: List<Trigger>,
+    ): Program {
+        since(WALLPAPER_FILE, 0)
+        nodes = 0
+        maxNodes = MAX_SCREEN_NODES
+        val tree = items(body.items, root, Children.UI)
+        if (tree.isEmpty()) fail("a wallpaper needs at least one node, like Shader { fill: true; code: ... }", 0)
+        val props = body.props.associateBy { it.name }
+        val background = props["background"]?.let { ex(it.value, root) }
+        val padding = props["padding"]?.let { constant(it.value, "padding").num() } ?: 0.0
+        val fps = props["fps"]?.let(::frameRate)
+        finish(level)
+        return Program(
+            name = ast.name ?: ast.kind.word,
+            meta = meta,
+            level = level,
+            rtl = level >= RTL_LEVEL && textsRtl,
+            padding = padding,
+            background = background,
+            fps = fps,
+            globals = globals,
+            root = tree,
+            triggers = triggers,
+            commands = commands.toList(),
+            warnings = warnings.toList(),
+            requires = emptyMap(),
+            needsLinux = false,
+            programs = emptySet(),
+            animated = animated,
+            shaders = shaders,
+            nodeCount = nodes,
+            kind = ast.kind,
+        )
+    }
+
     private fun screen(n: Item.Node): Pair<List<WNode>, Ev?> {
         since("screen", n.pos)
         val body = n.body
@@ -687,6 +731,7 @@ class Compiler private constructor(
         val start = whole ?: constantStart(e, s)
         if (start.startsWith("http://")) fail("${what}s load over https only", e.pos)
         if (!start.startsWith("https://")) return
+        if (ast.kind == OwlKind.Wallpaper) fail("a wallpaper loads nothing from the web: keep the $what in the file, as asset name = base64\"...\"", e.pos)
         if (what == "image") since(WEB_IMAGE, e.pos)
         commands += "$what GET " + (whole ?: "$start…")
     }
@@ -839,6 +884,10 @@ class Compiler private constructor(
                 if (e.name == "sms") commands += SMS_COMMAND
                 if (e.name == "airpods") commands += AIRPODS_COMMAND
                 if (e.name == "motion") commands += "read how the phone is tilted while it shows"
+                if (e.name == "acceleration") commands += "read how the phone is moved and shaken while it shows"
+                if (e.name == "compass") commands += "read which way the phone points while it shows"
+                if (e.name == "steps") commands += "read how many steps you walked today, once you allow it"
+                if (e.name == "environment") commands += "read the phone's air pressure, light, temperature and humidity sensors while it shows"
                 Global.Source(d.name, "android.${e.name}", null, (every ?: 60.0).coerceAtLeast(1.0), false, 0)
             }
             else -> fail("a source is cmd(\"...\"), stream(\"...\"), http(\"...\"), file(\"...\"), clock, or android.${ANDROID.joinToString("/")}", e.pos)
@@ -955,7 +1004,29 @@ class Compiler private constructor(
                 null
             }
         val dictation = d.kind == "on" && (d.expr as? Expr.Member)?.let { m -> m.name == "final" && (m.e as? Expr.Name)?.name in speechSources } == true
-        return Trigger(TriggerKind.of(d.kind), expr, handler(Handler(d.kind, d.stmts, d.pos), root, TRIGGER_PARAMS[d.kind].orEmpty()), d.pos, d.first, dictation, each)
+        watched = if (d.kind == "on") androidSource(d.expr, root) else null
+        val action =
+            try {
+                handler(Handler(d.kind, d.stmts, d.pos), root, TRIGGER_PARAMS[d.kind].orEmpty())
+            } finally {
+                watched = null
+            }
+        return Trigger(TriggerKind.of(d.kind), expr, action, d.pos, d.first, dictation, each)
+    }
+
+    private fun androidSource(
+        e: Expr,
+        s: Scope,
+    ): String? {
+        val name = (e as? Expr.Name)?.name ?: return null
+        var scope: Scope? = s
+        while (scope != null) {
+            val here = scope
+            if (name in here.names.subList(0, here.visible)) return watched.takeIf { here.parent === root && here.names.take(2) == TRIGGER_PARAMS["on"] }
+            scope = here.parent
+        }
+        val source = ast.body.decls.firstOrNull { it is Decl.Source && it.name == name } as Decl.Source? ?: return null
+        return (source.expr as? Expr.Member)?.takeIf { (it.e as? Expr.Name)?.name == "android" }?.let { "android.${it.name}" }
     }
 
     private val speechSources by lazy { androidSources("speech") }
@@ -1722,6 +1793,7 @@ class Compiler private constructor(
                     val n = (text(e.name, e.pos) as Expr.Lambda).params.size
                     fail("str.${e.name} takes $n value${if (n == 1) "" else "s"}: str.${e.name}(…)", e.pos)
                 }
+                androidSource(e.e, s)?.let { since("$it.${e.name}", e.pos) }
                 val o = ex(e.e, s)
                 fold(listOf(o)) { env -> Builtins.member(o(env), e.name) }
             }

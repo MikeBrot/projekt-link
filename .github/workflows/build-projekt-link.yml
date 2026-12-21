@@ -100,9 +100,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.20.0-link"
-          gh release delete "$TAG" --yes 2>/dev/null || true
-          git push origin ":refs/tags/$TAG" 2>/dev/null || true
-          gh release create "$TAG" ProjektLink-Launcher.apk SHA256SUMS \
-            --title "Projekt Link Launcher ($TAG)" \
-            --notes "Vollwertiger Android-Launcher auf Basis von Omalauncher (FOSS) mit Arch Linux proot, Ghostty Terminal, Sherpa Voice, OWL Widgets/Apps, eigenem Projekt-Link-Branding und integrierter Projekt-Link-App."
+          VER=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          TAG="v${VER}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ProjektLink-Launcher.apk SHA256SUMS --clobber
+          else
+            gh release create "$TAG" ProjektLink-Launcher.apk SHA256SUMS \
+              --title "Projekt Link Launcher ${TAG}" \
+              --notes "Projekt Link Launcher ${TAG} auf Basis von Omalauncher ${TAG} (FOSS) mit eingebautem GitHub-Updater (MikeBrot/projekt-link), Arch Linux proot, Ghostty Terminal, Sherpa Voice, OWL Widgets/Apps und integrierter Projekt-Link-App."
+          fi

@@ -61,11 +61,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.20.0-link"
+          VER=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          TAG="v${VER}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" ProjektLink-Omarchy-Installer.tar.gz projekt-link-omarchy-*.pkg.tar.zst --clobber
           else
             gh release create "$TAG" ProjektLink-Omarchy-Installer.tar.gz projekt-link-omarchy-*.pkg.tar.zst \
-              --title "Projekt Link ($TAG)" \
-              --notes "Projekt Link für Android (APK) und Omarchy Linux (Installer & Arch-Paket)."
+              --title "Projekt Link ${TAG}" \
+              --notes "Projekt Link ${TAG} für Android (APK) und Omarchy Linux (Installer & Arch-Paket)."
           fi
