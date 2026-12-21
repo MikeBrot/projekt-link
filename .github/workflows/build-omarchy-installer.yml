@@ -43,7 +43,7 @@ jobs:
             useradd -m builder
             cp -a /src /home/builder/pkg
             chown -R builder:builder /home/builder/pkg
-            su - builder -c "cd /home/builder/pkg && makepkg -f --noconfirm"
+            su - builder -c "cd /home/builder/pkg && makepkg -fd --noconfirm"
             cp /home/builder/pkg/*.pkg.tar.zst /src/
           '
           cp dist/ProjektLink-Omarchy-Installer/*.pkg.tar.zst .

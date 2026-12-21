@@ -25,3 +25,6 @@ store/collage/raw/
 .claude/skills/*/evals/
 .claude/skills/*-workspace/
 .claude/worktrees/
+
+ProjektLink-Launcher.apk
+__pycache__/
