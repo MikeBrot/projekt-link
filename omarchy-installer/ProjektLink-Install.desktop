@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Projekt Link installieren (Omarchy)
+Comment=Installiert Projekt Link (Daemon, Omarchy-Plugin, Widgets & Desktop-App)
+Exec=sh -c 'DIR="$(dirname "$1")"; "$DIR/install-omarchy.sh"; echo ""; read -p "Fertig. Enter zum Schliessen..." _' _ %k
+Icon=system-software-install
+Terminal=true
+Categories=System;Utility;

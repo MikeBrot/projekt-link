@@ -3,6 +3,13 @@ name: Build Projekt Link Launcher APK
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'omarchy-installer/**'
+      - 'link-daemon/**'
+      - 'link-input/**'
+      - 'link-overlay/**'
+      - '.github/workflows/build-omarchy-installer.yml'
+      - 'README.md'
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,71 @@
+name: Build Omarchy Desktop Installer
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'omarchy-installer/**'
+      - 'link-daemon/**'
+      - 'link-input/**'
+      - 'link-overlay/**'
+      - 'app/src/main/assets/widgets/projekt-link.owl'
+      - '.github/workflows/build-omarchy-installer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package-omarchy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Assemble Omarchy Installer Bundle
+        run: |
+          rm -rf dist/ProjektLink-Omarchy-Installer
+          mkdir -p dist/ProjektLink-Omarchy-Installer/payload
+          cp omarchy-installer/ProjektLink-Install.desktop dist/ProjektLink-Omarchy-Installer/
+          cp omarchy-installer/install-omarchy.sh dist/ProjektLink-Omarchy-Installer/
+          cp omarchy-installer/projekt-link-daemon.service dist/ProjektLink-Omarchy-Installer/
+          cp omarchy-installer/projekt-link.svg dist/ProjektLink-Omarchy-Installer/
+          cp omarchy-installer/PKGBUILD dist/ProjektLink-Omarchy-Installer/
+          cp -a link-daemon link-input link-overlay MASTER-PROMPT.md README.md requirements.txt dist/ProjektLink-Omarchy-Installer/payload/
+          cp app/src/main/assets/widgets/projekt-link.owl dist/ProjektLink-Omarchy-Installer/payload/
+          chmod +x dist/ProjektLink-Omarchy-Installer/install-omarchy.sh dist/ProjektLink-Omarchy-Installer/ProjektLink-Install.desktop
+          tar -czf ProjektLink-Omarchy-Installer.tar.gz -C dist ProjektLink-Omarchy-Installer
+          ls -lh ProjektLink-Omarchy-Installer.tar.gz
+
+      - name: Build Arch Linux Package (.pkg.tar.zst)
+        run: |
+          docker run --rm -v "$PWD/dist/ProjektLink-Omarchy-Installer:/src" -w /src archlinux:latest bash -euo pipefail -c '
+            pacman -Sy --noconfirm base-devel >/dev/null
+            useradd -m builder
+            cp -a /src /home/builder/pkg
+            chown -R builder:builder /home/builder/pkg
+            su - builder -c "cd /home/builder/pkg && makepkg -f --noconfirm"
+            cp /home/builder/pkg/*.pkg.tar.zst /src/
+          '
+          cp dist/ProjektLink-Omarchy-Installer/*.pkg.tar.zst .
+          ls -lh *.pkg.tar.zst
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: ProjektLink-Omarchy-Installer
+          path: |
+            ProjektLink-Omarchy-Installer.tar.gz
+            projekt-link-omarchy-*.pkg.tar.zst
+
+      - name: Attach to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.20.0-link"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ProjektLink-Omarchy-Installer.tar.gz projekt-link-omarchy-*.pkg.tar.zst --clobber
+          else
+            gh release create "$TAG" ProjektLink-Omarchy-Installer.tar.gz projekt-link-omarchy-*.pkg.tar.zst \
+              --title "Projekt Link ($TAG)" \
+              --notes "Projekt Link für Android (APK) und Omarchy Linux (Installer & Arch-Paket)."
+          fi

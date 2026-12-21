@@ -1,0 +1,69 @@
+pkgname=projekt-link-omarchy
+pkgver=1.20.0
+pkgrel=1
+pkgdesc="Projekt Link: AI-Launcher Bridge, Link-Layer Daemon & Omarchy Widget Integration"
+arch=('any')
+url="https://github.com/MikeBrot/projekt-link"
+license=('MIT')
+depends=('python' 'python-fastapi' 'uvicorn' 'python-pydantic' 'python-httpx' 'python-websockets' 'jq')
+optdepends=('github-cli: GitHub Integration' 'ydotool: Wayland Input-Injection' 'android-tools: ADB / Waydroid Bridge' 'waydroid: Android-Container auf Omarchy')
+
+package() {
+  install -dm755 "${pkgdir}/usr/share/projekt-link"
+  cp -a "${startdir}/payload/link-daemon" "${pkgdir}/usr/share/projekt-link/"
+  cp -a "${startdir}/payload/link-input" "${pkgdir}/usr/share/projekt-link/"
+  cp -a "${startdir}/payload/link-overlay" "${pkgdir}/usr/share/projekt-link/"
+  install -Dm644 "${startdir}/payload/MASTER-PROMPT.md" "${pkgdir}/usr/share/projekt-link/MASTER-PROMPT.md"
+  install -Dm644 "${startdir}/payload/README.md" "${pkgdir}/usr/share/projekt-link/README.md"
+  install -Dm644 "${startdir}/payload/projekt-link.owl" "${pkgdir}/usr/share/projekt-link/projekt-link.owl"
+  install -Dm644 "${startdir}/projekt-link.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/projekt-link.svg"
+
+  install -dm755 "${pkgdir}/usr/bin"
+  cat << 'EOF' > "${pkgdir}/usr/bin/projekt-link-desktop"
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p "${HOME}/.config/omarchy-widgets"
+if [ ! -f "${HOME}/.config/omarchy-widgets/projekt-link.owl" ]; then
+  cp /usr/share/projekt-link/projekt-link.owl "${HOME}/.config/omarchy-widgets/projekt-link.owl"
+fi
+systemctl --user start projekt-link-daemon.service >/dev/null 2>&1 || true
+if command -v omarchy-launch-webapp >/dev/null 2>&1; then
+  exec omarchy-launch-webapp "http://127.0.0.1:8765"
+else
+  exec xdg-open "http://127.0.0.1:8765"
+fi
+EOF
+  chmod 755 "${pkgdir}/usr/bin/projekt-link-desktop"
+
+  install -dm755 "${pkgdir}/usr/share/applications"
+  cat << 'EOF' > "${pkgdir}/usr/share/applications/projekt-link.desktop"
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Projekt Link
+GenericName=AI-Launcher & Container-Bridge
+Comment=Projekt Link Desktop Hub, Link-Layer Daemon, GitHub Stack & Omarchy Sync
+Exec=/usr/bin/projekt-link-desktop
+Icon=projekt-link
+Terminal=false
+Categories=Development;System;Utility;
+StartupNotify=true
+EOF
+
+  install -dm755 "${pkgdir}/usr/lib/systemd/user"
+  cat << 'EOF' > "${pkgdir}/usr/lib/systemd/user/projekt-link-daemon.service"
+[Unit]
+Description=Projekt Link Layer Daemon (FastAPI + WebSocket IPC)
+After=network-online.target graphical-session.target
+
+[Service]
+Type=simple
+WorkingDirectory=/usr/share/projekt-link
+ExecStart=/usr/bin/python3 -m uvicorn main:app --app-dir /usr/share/projekt-link/link-daemon --host 127.0.0.1 --port 8765
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+EOF
+}
