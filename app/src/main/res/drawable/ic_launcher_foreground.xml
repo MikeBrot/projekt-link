@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="43"
+        android:pivotY="51"
+        android:rotation="-24">
+        <path
+            android:pathData="M34,40h18a11,11 0,0 1,11 11v0a11,11 0,0 1,-11 11h-18a11,11 0,0 1,-11 -11v0a11,11 0,0 1,11 -11z"
+            android:strokeWidth="6.5"
+            android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="22" android:startY="40" android:endX="64" android:endY="62">
+                    <item android:offset="0" android:color="#FF67E8F9" />
+                    <item android:offset="1" android:color="#FF0284C7" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+    <group
+        android:pivotX="65"
+        android:pivotY="57"
+        android:rotation="-24">
+        <path
+            android:pathData="M56,46h18a11,11 0,0 1,11 11v0a11,11 0,0 1,-11 11h-18a11,11 0,0 1,-11 -11v0a11,11 0,0 1,11 -11z"
+            android:strokeWidth="6.5"
+            android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="44" android:startY="46" android:endX="86" android:endY="68">
+                    <item android:offset="0" android:color="#FF6EE7B7" />
+                    <item android:offset="1" android:color="#FF059669" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+    <path
+        android:fillColor="#FF0F172A"
+        android:pathData="M54,41L63,54L54,67L45,54Z" />
+    <path
+        android:fillColor="#FFA5B4FC"
+        android:pathData="M54,44.5L60.5,54L54,63.5L47.5,54Z" />
+    <path
+        android:fillColor="#FFF8FAFC"
+        android:pathData="M54,48.5L57.8,54L54,59.5L50.2,54Z" />
+</vector>

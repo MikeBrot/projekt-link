@@ -1,0 +1,523 @@
+app "Projekt Link" {
+  meta {
+    owl: 31
+    description: "Projekt Link: AI-Launcher, Container-Bridge, Open-Source Stack & GitHub Hub"
+    version: "1.0"
+    license: "MIT"
+    category: "developer"
+  }
+  edge: true
+  title: selOwner == "" ? "Projekt Link" : "${selOwner}/${selName}"
+  back: selOwner != ""
+  onBack: { selOwner = ""; selName = ""; toast = "" }
+  icon: """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#131B2E"/>
+      <stop offset="100%" stop-color="#0B101B"/>
+    </linearGradient>
+    <linearGradient id="cyanRing" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#67E8F9"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="mintRing" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6EE7B7"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+  <circle cx="128" cy="128" r="88" fill="#1E293B" fill-opacity="0.55"/>
+  <rect x="44" y="84" width="108" height="72" rx="36" fill="none" stroke="#080D17" stroke-width="28" transform="rotate(-24 98 120)"/>
+  <rect x="44" y="84" width="108" height="72" rx="36" fill="none" stroke="url(#cyanRing)" stroke-width="20" transform="rotate(-24 98 120)"/>
+  <rect x="104" y="100" width="108" height="72" rx="36" fill="none" stroke="#080D17" stroke-width="28" transform="rotate(-24 158 136)"/>
+  <rect x="104" y="100" width="108" height="72" rx="36" fill="none" stroke="url(#mintRing)" stroke-width="20" transform="rotate(-24 158 136)"/>
+  <polygon points="128,88 156,128 128,168 100,128" fill="#0F172A"/>
+  <polygon points="128,98 148,128 128,158 108,128" fill="#A5B4FC"/>
+  <polygon points="128,110 140,128 128,146 116,128" fill="#F8FAFC"/>
+</svg>"""
+
+  source myRepos = http("https://api.github.com/users/MikeBrot/repos?sort=updated&per_page=30", {"User-Agent": "projekt-link"}) every 10m json
+  source repoDetail = http(selOwner == "" ? null : "https://api.github.com/repos/${enc(selOwner)}/${enc(selName)}", {"User-Agent": "projekt-link"}) every 10m json
+  source repoRel = http(selOwner == "" ? null : "https://api.github.com/repos/${enc(selOwner)}/${enc(selName)}/releases/latest", {"User-Agent": "projekt-link"}) every 30m json
+  source daemonRaw = cmd("curl -sf --max-time 1 http://127.0.0.1:8765/health || echo '{\"ok\":false}'") every 15s json optional
+  source now = clock every 1m
+
+  state tab = "overview"
+  state stackCat = "Alle"
+  state query = ""
+  state selOwner = ""
+  state selName = ""
+  state toast = ""
+
+  let masterPrompt = """Du bist ein Senior Systems-, Linux- & Android-Engineer. Entwickle das modulare Open-Source-Projekt Link – eine KI-gestützte Launcher- und Automatisierungs-Brücke zwischen einem Linux-Host (Arch Linux / Omarchy + Waydroid) und Android-Anwendungen.
+- link-daemon (Python/FastAPI + WebSocket IPC): /tmp/link.sock, ws://127.0.0.1:8765, Endpunkte GET /screen, POST /action/tap, POST /action/swipe, POST /action/text, POST /action/key, POST /app/launch.
+- link-input (Kernel-nahe Eingabe-Abstraktion): /dev/uinput via python-evdev, Fallback ydotool / Shizuku / adb shell input.
+- link-overlay (Floating-Bubble-UI): Kotlin Foreground-Service (SYSTEM_ALERT_WINDOW, TYPE_APPLICATION_OVERLAY) oder GTK4 Layer-Shell.
+- Automatisierungs-Loop (Think-Act-Observe): Striktes JSON-Tool-Calling für lokale VLMs (Ollama), Rate-Limiting, Koordinaten-Validierung und Kill-Switch.
+- Setup: Vollständige Projektstruktur (link-daemon/, link-input/, link-overlay/), requirements.txt, build.gradle.kts, setup.sh."""
+
+  let stackAll = [
+    { owner: "waydroid", name: "waydroid", cat: "Host", role: "Android-Container auf Linux" },
+    { owner: "hyprwm", name: "Hyprland", cat: "Host", role: "Wayland Compositor / Omarchy" },
+    { owner: "termux", name: "termux-app", cat: "Host", role: "Linux-Umgebung auf Android" },
+    { owner: "Genymobile", name: "scrcpy", cat: "Sehen", role: "Screen-Capture & Mirroring" },
+    { owner: "openatx", name: "uiautomator2", cat: "Sehen", role: "Android UI-Baum auslesen" },
+    { owner: "microsoft", name: "OmniParser", cat: "Sehen", role: "Vision UI-Element-Parser" },
+    { owner: "PaddlePaddle", name: "PaddleOCR", cat: "Sehen", role: "Lokale Texterkennung (OCR)" },
+    { owner: "gvalkov", name: "python-evdev", cat: "Steuern", role: "Kernel-HID /dev/uinput" },
+    { owner: "ReimuNotMoe", name: "ydotool", cat: "Steuern", role: "Wayland Input-Injection" },
+    { owner: "RikkaApps", name: "Shizuku", cat: "Steuern", role: "ADB/System-API ohne Root" },
+    { owner: "frida", name: "frida", cat: "Reverse", role: "Runtime-Hooking & Tracing" },
+    { owner: "skylot", name: "jadx", cat: "Reverse", role: "APK-zu-Java Decompiler" },
+    { owner: "iBotPeaches", name: "Apktool", cat: "Reverse", role: "APK-Analyse & Rebuilding" },
+    { owner: "ollama", name: "ollama", cat: "KI", role: "Lokale LLM/VLM-Runtime" },
+    { owner: "ggerganov", name: "llama.cpp", cat: "KI", role: "C++ Inferenz-Engine" }
+  ]
+
+  let daemonOn = daemonRaw != null && daemonRaw.ok == true
+  let myReposAll = myRepos ?? []
+  let q = lower(trim(query))
+  let stackByCat = stackCat == "Alle" ? stackAll : filter(stackAll, s => s.cat == stackCat)
+  let shownStack = q == "" ? stackByCat : filter(stackByCat, s => contains(lower(s.name), q) || contains(lower(s.role), q) || contains(lower(s.cat), q))
+  let shownMyRepos = q == "" ? myReposAll : filter(myReposAll, r => contains(lower(r.name ?? ""), q) || contains(lower(r.description ?? ""), q))
+  let categories = ["Alle", "Host", "Sehen", "Steuern", "Reverse", "KI"]
+
+  component StatCard(label, value, tint = foreground) {
+    Column {
+      gap: 2
+      padding: [12, 10]
+      radius: 14 * corners
+      border: 1
+      borderColor: alpha(border, 0.7)
+      background: alpha(surface, 0.55)
+      Text { text: label; style: small; color: muted; maxLines: 1 }
+      Text { text: value; style: title; color: tint; maxLines: 1 }
+    }
+  }
+
+  component NavTab(id, label) {
+    Column {
+      weight: 1
+      height: 48
+      gap: 4
+      align: center
+      justify: center
+      onTap: { haptic("light"); tab = id; query = ""; toast = "" }
+      Text { text: label; style: small; bold: tab == id; color: tab == id ? accent : muted; maxLines: 1 }
+      Box { width: 28; height: 3; radius: 2; background: tab == id ? accent : transparent }
+    }
+  }
+
+  component LayerRow(step, title, detail, tint) {
+    Row {
+      fill: width
+      gap: 10
+      align: center
+      padding: [10, 8]
+      radius: 12 * corners
+      border: 1
+      borderColor: alpha(tint, 0.35)
+      background: alpha(tint, 0.08)
+      Box {
+        width: 26
+        height: 26
+        radius: 8 * corners
+        align: center
+        background: alpha(tint, 0.22)
+        Text { text: step; style: small; bold: true; color: tint; align: center }
+      }
+      Column {
+        weight: 1
+        gap: 1
+        Text { text: title; style: body; bold: true; color: foreground; maxLines: 1 }
+        Text { text: detail; style: small; color: muted; maxLines: 2 }
+      }
+    }
+  }
+
+  Column {
+    fill: true
+    gap: 0
+
+    if selOwner != "" {
+      let ready = repoDetail != null && repoDetail.name == selName
+      let rUpd = ready && repoDetail.updated_at != null ? parseTime(repoDetail.updated_at) : null
+      Column {
+        scroll: true
+        weight: 1
+        fill: width
+        gap: 12
+        padding: [12, 10, 12, 16]
+
+        if !ready {
+          Text { text: "Lade GitHub-Daten für ${selOwner}/${selName}…"; style: body; color: muted; padding: [8, 12] }
+        } else {
+          Column {
+            gap: 10
+            padding: [14, 14]
+            radius: 16 * corners
+            border: 1
+            borderColor: alpha(accent, 0.4)
+            background: alpha(surface, 0.58)
+            Text { text: repoDetail.name; style: title; maxLines: 1 }
+            Text { text: repoDetail.full_name ?? "${selOwner}/${selName}"; style: small; color: accent; maxLines: 1 }
+            Text { text: repoDetail.description ?? "Keine Beschreibung vorhanden."; style: body; color: foreground }
+            Grid {
+              columns: 2
+              gap: 8
+              StatCard { label: "Stars"; value: fmtNum(repoDetail.stargazers_count ?? 0); tint: yellow }
+              StatCard { label: "Forks"; value: fmtNum(repoDetail.forks_count ?? 0); tint: cyan }
+              StatCard { label: "Issues"; value: fmtNum(repoDetail.open_issues_count ?? 0); tint: orange }
+              StatCard { label: "Sprache"; value: repoDetail.language ?? "—"; tint: green }
+            }
+            Text { text: rUpd != null ? "Aktualisiert vor ${fmtAgo(rUpd, now)}" : ""; style: small; color: muted }
+          }
+
+          Row {
+            fill: width
+            gap: 8
+            Button {
+              text: "Auf GitHub öffnen"
+              color: accent
+              weight: 1
+              onTap: { haptic("light"); url("https://github.com/${enc(selOwner)}/${enc(selName)}") }
+            }
+            Button {
+              text: "Clone kopieren"
+              weight: 1
+              onTap: {
+                haptic("light")
+                copy("git clone https://github.com/${selOwner}/${selName}.git")
+                toast = "Clone-Befehl kopiert"
+              }
+            }
+          }
+
+          if repoRel != null && repoRel.tag_name != null {
+            Column {
+              gap: 4
+              padding: [14, 12]
+              radius: 14 * corners
+              border: 1
+              borderColor: border
+              background: alpha(surface, 0.48)
+              Text { text: "AKTUELLES RELEASE"; style: label; color: accent }
+              Text { text: repoRel.tag_name; style: title; maxLines: 1 }
+              Text { text: repoRel.name ?? ""; style: small; color: muted; maxLines: 2 }
+            }
+          }
+        }
+        Spacer { height: screenInset }
+      }
+    } else {
+      Row {
+        fill: width
+        gap: 0
+        padding: [8, 0]
+        NavTab { id: "overview"; label: "Übersicht" }
+        NavTab { id: "github"; label: "GitHub (${len(myReposAll)})" }
+        NavTab { id: "stack"; label: "Stack (15)" }
+        NavTab { id: "prompt"; label: "Prompt" }
+      }
+      Box { fill: width; height: 1; background: alpha(muted, 0.22) }
+
+      if toast != "" {
+        Row {
+          fill: width
+          align: center
+          gap: 8
+          padding: [12, 8]
+          background: alpha(accent, 0.14)
+          Text { text: toast; style: small; color: accent; weight: 1 }
+          Text { text: "✕"; style: small; color: muted; padding: [4, 2]; onTap: toast = "" }
+        }
+      }
+
+      if tab == "overview" {
+        Column {
+          scroll: true
+          weight: 1
+          fill: width
+          gap: 12
+          padding: [12, 12, 12, 16]
+
+          Column {
+            gap: 10
+            padding: [16, 14]
+            radius: 18 * corners
+            border: 1
+            borderColor: daemonOn ? alpha(green, 0.55) : alpha(accent, 0.4)
+            background: linear(0, 0, 1, 1, [alpha(accent, 0.16), alpha(surface, 0.65)])
+            Row {
+              fill: width
+              align: center
+              gap: 8
+              Column {
+                weight: 1
+                gap: 2
+                Text { text: "PROJEKT LINK"; style: label; color: accent }
+                Text { text: "AI-Launcher & Bridge"; style: title; maxLines: 1 }
+              }
+              Row {
+                padding: [10, 5]
+                radius: 10 * corners
+                border: 1
+                borderColor: daemonOn ? green : border
+                background: daemonOn ? alpha(green, 0.2) : alpha(background, 0.6)
+                Text { text: daemonOn ? "● DAEMON" : "○ OFFLINE"; style: small; bold: true; color: daemonOn ? green : muted }
+              }
+            }
+            Text {
+              text: "Modulare Open-Source-Plattform für lokale Apps, Linux-Container und KI-Avatare."
+              style: small
+              color: foreground
+            }
+            Grid {
+              columns: 2
+              gap: 8
+              StatCard { label: "GitHub @MikeBrot"; value: "${len(myReposAll)} Repos"; tint: accent }
+              StatCard { label: "Open-Source Stack"; value: "15 Projekte"; tint: cyan }
+              StatCard { label: "Linux-Host"; value: linux ? "Aktiv" : "Optional"; tint: linux ? green : yellow }
+              StatCard { label: "Link-Daemon"; value: daemonOn ? "Online" : "Bereit"; tint: daemonOn ? green : muted }
+            }
+          }
+
+          Column {
+            gap: 8
+            padding: [14, 14]
+            radius: 16 * corners
+            border: 1
+            borderColor: border
+            background: alpha(surface, 0.5)
+            Text { text: "SYSTEMARCHITEKTUR & DATENFLUSS"; style: label; color: accent }
+            LayerRow { step: "1"; title: "Overlay & Voice"; detail: "Floating-Bubble (Android / GTK4) · Sprache"; tint: cyan }
+            LayerRow { step: "2"; title: "Link-Layer Daemon"; detail: "FastAPI + WebSocket (ws://127.0.0.1:8765 · /tmp/link.sock)"; tint: accent }
+            LayerRow { step: "3"; title: "Lokale KI (Think-Act-Observe)"; detail: "Ollama / llama.cpp · JSON-Tool-Calling · Kill-Switch"; tint: magenta }
+            LayerRow { step: "4"; title: "Perception & Action"; detail: "scrcpy, OmniParser, OCR · uinput, ydotool, ADB, Frida"; tint: green }
+            LayerRow { step: "5"; title: "Host & Container"; detail: "Waydroid · Arch Linux / Omarchy"; tint: yellow }
+          }
+
+          Column {
+            gap: 6
+            padding: [14, 14]
+            radius: 16 * corners
+            border: 1
+            borderColor: border
+            background: alpha(surface, 0.45)
+            Text { text: "OPEN-CORE MODELL (2026–2027)"; style: label; color: accent }
+            Text { text: "Kern (MIT / Apache-2.0): Launcher, Link-Layer Daemon, Basic Overlay."; style: small; color: foreground }
+            Text { text: "Pro: Cloud-Sync, Live-Avatar-Packs (Carl), App-Marketplace & Custom-Builds."; style: small; color: muted }
+            Text { text: "Urheberschaft: Maik & AI-Co-Engineer"; style: small; color: accent }
+          }
+
+          Spacer { height: screenInset }
+        }
+      } else if tab == "github" {
+        Column {
+          weight: 1
+          fill: width
+          gap: 10
+          padding: [12, 10, 12, 0]
+
+          Row {
+            fill: width
+            align: center
+            gap: 8
+            padding: [12, 10]
+            radius: 14 * corners
+            border: 1
+            borderColor: alpha(accent, 0.4)
+            background: alpha(surface, 0.55)
+            Column {
+              weight: 1
+              gap: 2
+              Text { text: "github.com/MikeBrot"; style: body; bold: true; maxLines: 1 }
+              Text { text: "${len(myReposAll)} öffentliche Repositories"; style: small; color: green; maxLines: 1 }
+            }
+            Button { text: "Profil"; onTap: { haptic("light"); url("https://github.com/MikeBrot") } }
+          }
+
+          Row {
+            fill: width
+            align: center
+            gap: 8
+            padding: [12, 7]
+            radius: 12 * corners
+            border: 1
+            borderColor: border
+            background: alpha(surface, 0.5)
+            Input { weight: 1; text: query; placeholder: "Eigene Repos filtern…"; underline: false; onChange: query = value }
+            if query != "" { Text { text: "✕"; color: muted; padding: [4, 2]; onTap: query = "" } }
+          }
+
+          Column {
+            lazy: true
+            weight: 1
+            fill: width
+            gap: 8
+            onPull: refresh()
+            for r in shownMyRepos key r.name {
+              let upd = r.updated_at != null ? parseTime(r.updated_at) : null
+              Column {
+                fill: width
+                gap: 6
+                padding: [14, 12]
+                radius: 14 * corners
+                border: 1
+                borderColor: border
+                background: alpha(surface, 0.52)
+                onTap: { haptic("light"); selOwner = "MikeBrot"; selName = r.name }
+                Row {
+                  fill: width
+                  align: center
+                  gap: 6
+                  Text { text: r.name; style: title; weight: 1; maxLines: 1 }
+                  if r.fork == true {
+                    Row {
+                      padding: [6, 2]
+                      radius: 6 * corners
+                      background: alpha(cyan, 0.18)
+                      Text { text: "Fork"; style: small; color: cyan }
+                    }
+                  }
+                }
+                Text { text: r.description ?? "Keine Beschreibung"; style: small; color: muted; maxLines: 2 }
+                Row {
+                  fill: width
+                  align: center
+                  gap: 10
+                  Text { text: r.language ?? "—"; style: small; color: accent }
+                  Text { text: "★ ${r.stargazers_count ?? 0}"; style: small; color: yellow }
+                  Spacer { weight: 1 }
+                  Text { text: upd != null ? fmtAgo(upd, now) : ""; style: small; color: muted }
+                }
+              }
+            }
+            Spacer { height: screenInset }
+          }
+        }
+      } else if tab == "stack" {
+        Column {
+          weight: 1
+          fill: width
+          gap: 10
+          padding: [12, 10, 12, 0]
+
+          Row {
+            fill: width
+            align: center
+            gap: 8
+            padding: [12, 7]
+            radius: 12 * corners
+            border: 1
+            borderColor: border
+            background: alpha(surface, 0.5)
+            Input { weight: 1; text: query; placeholder: "Stack filtern (scrcpy, ollama…)"; underline: false; onChange: query = value }
+            if query != "" { Text { text: "✕"; color: muted; padding: [4, 2]; onTap: query = "" } }
+          }
+
+          Row {
+            scroll: true
+            fill: width
+            gap: 6
+            for cat in categories key cat {
+              let active = stackCat == cat
+              Row {
+                padding: [12, 7]
+                radius: 10 * corners
+                border: 1
+                borderColor: active ? accent : border
+                background: active ? alpha(accent, 0.22) : alpha(surface, 0.45)
+                onTap: { haptic("light"); stackCat = cat }
+                Text { text: cat; style: small; bold: active; color: active ? accent : muted }
+              }
+            }
+          }
+
+          Column {
+            lazy: true
+            weight: 1
+            fill: width
+            gap: 8
+            for s in shownStack key s.name {
+              Row {
+                fill: width
+                align: center
+                gap: 10
+                padding: [12, 11]
+                radius: 14 * corners
+                border: 1
+                borderColor: border
+                background: alpha(surface, 0.52)
+                onTap: { haptic("light"); selOwner = s.owner; selName = s.name }
+                Column {
+                  weight: 1
+                  gap: 3
+                  Row {
+                    fill: width
+                    align: center
+                    gap: 6
+                    Text { text: s.name; style: body; bold: true; weight: 1; maxLines: 1 }
+                    Row {
+                      padding: [6, 2]
+                      radius: 6 * corners
+                      background: alpha(accent, 0.16)
+                      Text { text: s.cat; style: small; color: accent }
+                    }
+                  }
+                  Text { text: s.role; style: small; color: muted; maxLines: 1 }
+                  Text { text: "${s.owner}/${s.name}"; style: small; color: cyan; maxLines: 1 }
+                }
+                Text { text: "›"; style: title; color: muted }
+              }
+            }
+            Spacer { height: screenInset }
+          }
+        }
+      } else {
+        Column {
+          scroll: true
+          weight: 1
+          fill: width
+          gap: 12
+          padding: [12, 12, 12, 16]
+
+          Column {
+            gap: 8
+            padding: [14, 14]
+            radius: 16 * corners
+            border: 1
+            borderColor: alpha(accent, 0.45)
+            background: alpha(surface, 0.55)
+            Text { text: "CODING-AGENT MASTER-PROMPT"; style: label; color: accent }
+            Text { text: masterPrompt; style: small; color: foreground }
+            Row {
+              fill: width
+              gap: 8
+              Button {
+                text: "Kopieren"
+                weight: 1
+                onTap: {
+                  haptic()
+                  copy(masterPrompt)
+                  toast = "Master-Prompt kopiert"
+                }
+              }
+              Button {
+                text: "An Agent senden"
+                color: accent
+                weight: 1
+                onTap: {
+                  haptic()
+                  ask(masterPrompt)
+                }
+              }
+            }
+          }
+
+          Spacer { height: screenInset }
+        }
+      }
+    }
+  }
+}
