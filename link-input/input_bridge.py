@@ -32,7 +32,8 @@ class InputBridge:
     def detect_backend(self) -> str:
         if os.path.exists("/dev/uinput") and os.access("/dev/uinput", os.W_OK):
             try:
-                import evdev  # noqa: F401
+                import evdev
+                _ = evdev
                 return "uinput"
             except Exception:
                 pass
