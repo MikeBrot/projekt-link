@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Projekt Link</string>
+    <string name="app_name">Projekt Link Launcher</string>
     <string name="wallpaper_label">Omarchy</string>
     <string name="wallpaper_description">El fondo del tema actual de Omarchy. Los colores del sistema siguen al tema.</string>
     <string name="activity_linux">Linux</string>
@@ -9,5 +9,5 @@
     <string name="activity_files">Archivos</string>
     <string name="activity_voice">Voz</string>
     <string name="activity_settings">Configuración</string>
-    <string name="notification_listener">Projekt Link Widgets</string>
+    <string name="notification_listener">Projekt Link Launcher Widgets</string>
 </resources>

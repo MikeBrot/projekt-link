@@ -37,6 +37,8 @@ app "Projekt Link" {
 </svg>"""
 
   source myRepos = http("https://api.github.com/users/MikeBrot/repos?sort=updated&per_page=30", {"User-Agent": "projekt-link"}) every 10m json
+  source plRel = http("https://api.github.com/repos/MikeBrot/projekt-link/releases/latest", {"User-Agent": "projekt-link"}) every 30m json
+  source upRel = http("https://api.github.com/repos/SimonSchubert/omalauncher/releases/latest", {"User-Agent": "projekt-link"}) every 30m json
   source repoDetail = http(selOwner == "" ? null : "https://api.github.com/repos/${enc(selOwner)}/${enc(selName)}", {"User-Agent": "projekt-link"}) every 10m json
   source repoRel = http(selOwner == "" ? null : "https://api.github.com/repos/${enc(selOwner)}/${enc(selName)}/releases/latest", {"User-Agent": "projekt-link"}) every 30m json
   source daemonRaw = cmd("curl -sf --max-time 1 http://127.0.0.1:8765/health || echo '{\"ok\":false}'") every 15s json optional
@@ -279,6 +281,42 @@ app "Projekt Link" {
               StatCard { label: "Open-Source Stack"; value: "15 Projekte"; tint: cyan }
               StatCard { label: "Linux-Host"; value: linux ? "Aktiv" : "Optional"; tint: linux ? green : yellow }
               StatCard { label: "Link-Daemon"; value: daemonOn ? "Online" : "Bereit"; tint: daemonOn ? green : muted }
+            }
+          }
+
+          Column {
+            gap: 8
+            padding: [14, 14]
+            radius: 16 * corners
+            border: 1
+            borderColor: alpha(cyan, 0.45)
+            background: alpha(cyan, 0.08)
+            Text { text: "PROJEKT LINK LAUNCHER & AUTO-UPDATES"; style: label; color: cyan }
+            Text {
+              text: "Eigenständiger Omalauncher-Fork (de.projektlink.omalauncher) ohne Original-App nötig. Gleiche interne Ordnerstruktur, Name bleibt bei jedem Update Projekt Link Launcher."
+              style: small
+              color: foreground
+            }
+            Grid {
+              columns: 2
+              gap: 8
+              StatCard { label: "Projekt Link Release"; value: plRel != null && plRel.tag_name != null ? plRel.tag_name : "…"; tint: green }
+              StatCard { label: "Upstream Omalauncher"; value: upRel != null && upRel.tag_name != null ? upRel.tag_name : "…"; tint: cyan }
+            }
+            Row {
+              fill: width
+              gap: 8
+              Button {
+                text: "Update / APK laden"
+                color: green
+                weight: 1
+                onTap: { haptic("light"); url("https://github.com/MikeBrot/projekt-link/releases/latest") }
+              }
+              Button {
+                text: "Projekt-Repo"
+                weight: 1
+                onTap: { haptic("light"); selOwner = "MikeBrot"; selName = "projekt-link" }
+              }
             }
           }
 

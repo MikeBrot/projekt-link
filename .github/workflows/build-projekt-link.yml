@@ -11,6 +11,13 @@ on:
       - '.github/workflows/build-omarchy-installer.yml'
       - 'README.md'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Git ref or commit SHA to build'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: write
@@ -24,6 +31,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Verify Projekt Link Launcher branding
+        run: python3 scripts/apply-projekt-link-branding.py --check
 
       - uses: actions/setup-java@v6
         with:
@@ -107,5 +119,5 @@ jobs:
           else
             gh release create "$TAG" ProjektLink-Launcher.apk SHA256SUMS \
               --title "Projekt Link Launcher ${TAG}" \
-              --notes "Projekt Link Launcher ${TAG} auf Basis von Omalauncher ${TAG} (FOSS) mit eingebautem GitHub-Updater (MikeBrot/projekt-link), Arch Linux proot, Ghostty Terminal, Sherpa Voice, OWL Widgets/Apps und integrierter Projekt-Link-App."
+              --notes "Projekt Link Launcher ${TAG} auf Basis von Omalauncher ${TAG} (FOSS) mit eingebautem GitHub-Updater (MikeBrot/projekt-link), gleicher interner Ordnerstruktur, automatischem Projekt-Link-Launcher-Branding, Arch Linux proot, Ghostty Terminal, Sherpa Voice, OWL Widgets/Apps und integrierter Projekt-Link-App."
           fi
