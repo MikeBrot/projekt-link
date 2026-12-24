@@ -156,6 +156,18 @@
     <string name="backup_passwords_differ">die passwörter stimmen nicht überein</string>
     <string name="backup_part_linux_apps">linux-apps</string>
     <string name="backup_part_linux_apps_about">eine liste der von dir installierten. einstellungen › pakete kann sie nach einem import wieder installieren.</string>
+    <string name="backup_part_workspace">linux-workspace (/root)</string>
+    <string name="backup_part_workspace_about">deine dateien, notebooks, skripte und projekte in /root (ohne caches und node_modules)</string>
     <string name="backup_part_none">keine</string>
+    <string name="backup_export_where">sichern auf google drive, sd-karte oder internem speicher</string>
+    <string name="backup_import_file">backup importieren (.tar.gz / .zip)</string>
+    <string name="backup_import_folder">aus ordner migrieren (workspace / sd / drive)</string>
+    <string name="backup_import_choose">auswählen, was importiert werden soll:</string>
+    <string name="backup_migrate_title">migration von omalauncher (play store 1.22)</string>
+    <string name="backup_migrate_detected_root">omalauncher %1$s mit direktem root-zugriff erkannt. wähle alle daten zum übertragen in projekt-link oder zum sichern auf google drive, sd-karte oder internem speicher.</string>
+    <string name="backup_migrate_detected_noroot">omalauncher %1$s erkannt. ohne root trennt android app-ordner: nutze das export-skript im omalauncher-terminal oder wähle unten einen backup-/workspace-ordner.</string>
+    <string name="backup_migrate_not_found">play store omalauncher ist hier nicht installiert. du kannst trotzdem jedes 1.22- oder 2.x-backup oder einen workspace-ordner von google drive, sd-karte oder internem speicher importieren.</string>
+    <string name="backup_migrate_transfer">in projekt-link übertragen</string>
+    <string name="backup_migrate_backup">1.22 sichern (drive / sd / intern)</string>
     <string name="settings_packages_missing">%1$d nicht installiert. tippe zum installieren</string>
 </resources>

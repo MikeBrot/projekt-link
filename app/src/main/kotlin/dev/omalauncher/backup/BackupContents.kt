@@ -12,19 +12,39 @@ enum class BackupPart(
     Style("style", listOf("style", "themes", "backgrounds")),
     Settings("settings", singleFiles = listOf("voice/settings.json")),
     LinuxApps("linux-apps", singleFiles = listOf(LinuxAppList.FILE)),
+    Workspace("workspace", listOf("arch/root")),
     ;
 
     val roots get() = folders + singleFiles
 
     companion object {
-        fun ofFile(path: String) = entries.firstOrNull { path in it.singleFiles || path.substringBefore('/') in it.folders }
+        fun ofFile(path: String) =
+            entries.firstOrNull { part ->
+                path in part.singleFiles || part.folders.any { folder -> path == folder || path.startsWith("$folder/") }
+            }
     }
 }
 
 object BackupContents {
     const val DIR = "backup"
+    const val MAX_WORKSPACE_FILE_BYTES = 128L shl 20
 
     private val widgetCaches = setOf(".errors", ".check", ".inbox", ".preview", ".review", ".removed")
+
+    val workspaceExcluded =
+        setOf(
+            ".cache",
+            "node_modules",
+            ".gradle",
+            ".npm",
+            ".cargo",
+            ".ollama",
+            "__pycache__",
+            ".venv",
+            "venv",
+            "target",
+            ".Trash",
+        )
 
     val leftOutFiles =
         setOf(
@@ -83,7 +103,40 @@ object BackupContents {
             "widget-state" -> parts.size == 2 && name.endsWith(".json")
             "style", "home" -> name != "errors.txt" && !name.startsWith(".")
             "themes", "backgrounds", "widget-picked" -> !name.endsWith(".part")
+            "arch" ->
+                parts.size >= 3 &&
+                    name == "root" &&
+                    parts.drop(2).none { it in workspaceExcluded } &&
+                    !parts.last().endsWith(".tmp") &&
+                    !parts.last().endsWith(".part")
             else -> false
         }
+    }
+
+    fun normalizeLegacyPath(raw: String): String? {
+        var p = raw.replace('\\', '/').trimStart('/')
+        while (p.startsWith("./")) p = p.removePrefix("./")
+        if (p.isEmpty() || p.endsWith("/")) return null
+        val wrappers = listOf("files/", "omalauncher/", "omalauncher-backup/", "backup/")
+        for (prefix in wrappers) {
+            if (p.startsWith(prefix)) p = p.removePrefix(prefix)
+        }
+        val mapped =
+            when {
+                p.startsWith("root/.config/omalauncher/widgets/") -> "widgets/" + p.removePrefix("root/.config/omalauncher/widgets/")
+                p.startsWith(".config/omalauncher/widgets/") -> "widgets/" + p.removePrefix(".config/omalauncher/widgets/")
+                p.startsWith("root/.config/omalauncher/style/") -> "style/" + p.removePrefix("root/.config/omalauncher/style/")
+                p.startsWith(".config/omalauncher/style/") -> "style/" + p.removePrefix(".config/omalauncher/style/")
+                p.startsWith("root/.config/omalauncher/home/") -> "home/" + p.removePrefix("root/.config/omalauncher/home/")
+                p.startsWith(".config/omalauncher/home/") -> "home/" + p.removePrefix(".config/omalauncher/home/")
+                p.startsWith("root/.config/omarchy/themes/") -> "themes/" + p.removePrefix("root/.config/omarchy/themes/")
+                p.startsWith(".config/omarchy/themes/") -> "themes/" + p.removePrefix(".config/omarchy/themes/")
+                p.startsWith("root/.config/omarchy/backgrounds/") -> "backgrounds/" + p.removePrefix("root/.config/omarchy/backgrounds/")
+                p.startsWith(".config/omarchy/backgrounds/") -> "backgrounds/" + p.removePrefix(".config/omarchy/backgrounds/")
+                p.startsWith("root-home/") -> "arch/root/" + p.removePrefix("root-home/")
+                p.startsWith("root/") -> "arch/root/" + p.removePrefix("root/")
+                else -> p
+            }
+        return mapped.takeIf(::savesFile)
     }
 }

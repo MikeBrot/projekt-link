@@ -80,6 +80,10 @@ class BackupSwap(
         if (!new.exists()) return
         val current = File(filesDir, path)
         val old = File(previous, "${BackupFile.FILES}/$path")
+        if (path == WORKSPACE_ROOT && current.isDirectory) {
+            mergeDirectory(new, current, old)
+            return
+        }
         if (current.exists()) {
             move(current, old)
         } else {
@@ -87,6 +91,25 @@ class BackupSwap(
             absent(old).createNewFile()
         }
         move(new, current)
+    }
+
+    private fun mergeDirectory(
+        src: File,
+        dst: File,
+        backup: File,
+    ) {
+        for (file in src.walkTopDown().filter { it.isFile }) {
+            val rel = file.relativeTo(src).invariantSeparatorsPath
+            val target = File(dst, rel)
+            val old = File(backup, rel)
+            if (target.exists()) {
+                move(target, old)
+            } else {
+                old.parentFile?.mkdirs()
+                absent(old).createNewFile()
+            }
+            move(file, target)
+        }
     }
 
     private fun absent(file: File) = File("${file.path}.absent")
@@ -113,8 +136,12 @@ class BackupSwap(
     private fun rollBack(parts: Set<BackupPart>) {
         for (path in parts.flatMap { it.roots }) {
             val old = File(previous, "${BackupFile.FILES}/$path")
-            if (!old.exists() && !absent(old).exists()) continue
             val current = File(filesDir, path)
+            if (path == WORKSPACE_ROOT && old.isDirectory) {
+                runCatching { rollBackMerged(old, current) }
+                continue
+            }
+            if (!old.exists() && !absent(old).exists()) continue
             runCatching {
                 LauncherData.deleteTree(current)
                 if (old.exists()) move(old, current)
@@ -124,11 +151,31 @@ class BackupSwap(
         if (old.exists()) runCatching { put(BackupFile.decodePrefs(old.readText(), parts), parts) }
     }
 
+    private fun rollBackMerged(
+        backup: File,
+        current: File,
+    ) {
+        for (file in backup.walkTopDown().filter { it.isFile }) {
+            val rel = file.relativeTo(backup).invariantSeparatorsPath
+            if (rel.endsWith(".absent")) {
+                File(current, rel.removeSuffix(".absent")).delete()
+            } else {
+                val target = File(current, rel)
+                target.delete()
+                move(file, target)
+            }
+        }
+    }
+
     private fun move(
         from: File,
         to: File,
     ) {
         to.parentFile?.mkdirs()
         if (!from.renameTo(to)) throw IOException("can't move $from to $to")
+    }
+
+    private companion object {
+        const val WORKSPACE_ROOT = "arch/root"
     }
 }

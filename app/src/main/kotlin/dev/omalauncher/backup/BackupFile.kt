@@ -2,6 +2,7 @@ package dev.omalauncher.backup
 
 import androidx.annotation.WorkerThread
 import dev.omalauncher.linux.LinuxAppList
+import dev.omalauncher.storage.LauncherData
 import dev.omalauncher.upgrade.Versioned
 import dev.omalauncher.upgrade.strings
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
@@ -15,9 +16,11 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.PushbackInputStream
 import java.nio.file.Files
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
+import java.util.zip.ZipInputStream
 
 typealias SavedPrefs = Map<String, Map<String, Any>>
 
@@ -43,6 +46,7 @@ object BackupFile {
     const val FILES = "files"
     private const val VERSION = 1
     private const val MAX_JSON = 16L shl 20
+    private const val LEGACY_VERSION_CODE = 122
 
     @WorkerThread
     fun write(
@@ -59,8 +63,7 @@ object BackupFile {
             tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
             tar.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
             tar.setAddPaxHeadersForNonAsciiNames(true)
-            val manifest = JSONObject().put("versionCode", info.versionCode).put("versionName", info.versionName).put("created", info.created).put("parts", JSONArray(info.parts.map { it.id }))
-            tar.text(MANIFEST, Versioned.write(VERSION, manifest))
+            tar.text(MANIFEST, encodeManifest(info))
             tar.text(PREFS, encodePrefs(prefs))
             lockedKeys?.let { tar.text(KEYS, it) }
             linuxApps?.let { tar.text("$FILES/${LinuxAppList.FILE}", LinuxAppList.encode(it)) }
@@ -90,19 +93,51 @@ object BackupFile {
         filesDir: File,
         parts: Set<BackupPart>,
     ): List<String> =
-        parts.flatMap { it.roots }.flatMap { root ->
-            File(filesDir, root)
-                .walkTopDown()
-                .onEnter { !Files.isSymbolicLink(it.toPath()) }
-                .filter { it.isFile && !Files.isSymbolicLink(it.toPath()) }
-                .map { it.relativeTo(filesDir).invariantSeparatorsPath }
-                .filter(BackupContents::savesFile)
-                .sorted()
-                .toList()
+        parts.flatMap { part ->
+            part.roots.flatMap { root ->
+                val base = File(filesDir, root)
+                if (!base.exists()) {
+                    emptyList()
+                } else {
+                    base
+                        .walkTopDown()
+                        .onEnter { dir ->
+                            !Files.isSymbolicLink(dir.toPath()) &&
+                                (part != BackupPart.Workspace || dir == base || dir.name !in BackupContents.workspaceExcluded)
+                        }.filter { file ->
+                            file.isFile &&
+                                !Files.isSymbolicLink(file.toPath()) &&
+                                (part != BackupPart.Workspace || file.length() <= BackupContents.MAX_WORKSPACE_FILE_BYTES)
+                        }.map { it.relativeTo(filesDir).invariantSeparatorsPath }
+                        .filter(BackupContents::savesFile)
+                        .sorted()
+                        .toList()
+                }
+            }
         }
 
     @WorkerThread
     fun unpack(
+        input: InputStream,
+        target: File,
+        versionCode: Int,
+    ): BackupInfo {
+        val stream = PushbackInputStream(input, 4)
+        val header = ByteArray(4)
+        val read = stream.read(header)
+        if (read < 2) throw NotABackup()
+        stream.unread(header, 0, read)
+        val isZip = header[0] == 0x50.toByte() && header[1] == 0x4B.toByte()
+        val isGzip = header[0] == 0x1F.toByte() && header[1] == 0x8B.toByte()
+        return when {
+            isZip -> unpackZip(stream, target)
+            isGzip -> unpackTarGz(stream, target, versionCode)
+            else -> throw NotABackup()
+        }
+    }
+
+    @WorkerThread
+    private fun unpackTarGz(
         input: InputStream,
         target: File,
         versionCode: Int,
@@ -114,36 +149,160 @@ object BackupFile {
                 throw NotABackup(e)
             }
         return TarArchiveInputStream(gzip, "UTF-8").use { tar ->
-            val first = runCatching { tar.nextEntry }.getOrElse { throw NotABackup(it) }
-            if (first?.name != MANIFEST) throw NotABackup()
-            val manifest = tar.text(first)
-            val info = info(manifest)
-            if (info.versionCode > versionCode) throw NewerBackup(info.versionName)
-            var hasPrefs = false
-            File(target, MANIFEST).writeText(manifest)
-            for (folder in info.parts.flatMap { it.folders }) File(target, "$FILES/$folder").mkdirs()
-            while (true) {
-                val entry = tar.nextEntry ?: break
-                if (!entry.isFile) continue
-                val path = entry.name.removePrefix("$FILES/")
-                when {
-                    entry.name == PREFS -> {
-                        File(target, PREFS).writeText(encodePrefs(decodePrefs(tar.text(entry), info.parts)))
-                        hasPrefs = true
-                    }
-                    entry.name == KEYS && BackupPart.Keys in info.parts -> File(target, KEYS).writeText(tar.text(entry))
-                    path != entry.name && BackupContents.savesFile(path) && BackupPart.ofFile(path) in info.parts -> {
-                        val file = File(target, entry.name)
-                        file.parentFile?.mkdirs()
-                        file.outputStream().use { tar.copyTo(it) }
+            val first = runCatching { tar.nextEntry }.getOrElse { throw NotABackup(it) } ?: throw NotABackup()
+            if (first.name == MANIFEST) {
+                val manifest = tar.text(first)
+                val info = info(manifest)
+                if (info.versionCode > versionCode) throw NewerBackup(info.versionName)
+                var hasPrefs = false
+                File(target, MANIFEST).writeText(manifest)
+                for (folder in info.parts.flatMap { it.folders }) File(target, "$FILES/$folder").mkdirs()
+                while (true) {
+                    val entry = tar.nextEntry ?: break
+                    if (!entry.isFile) continue
+                    val path = entry.name.removePrefix("$FILES/")
+                    when {
+                        entry.name == PREFS -> {
+                            File(target, PREFS).writeText(encodePrefs(decodePrefs(tar.text(entry), info.parts)))
+                            hasPrefs = true
+                        }
+                        entry.name == KEYS && BackupPart.Keys in info.parts -> File(target, KEYS).writeText(tar.text(entry))
+                        path != entry.name && BackupContents.savesFile(path) && BackupPart.ofFile(path) in info.parts -> {
+                            val file = File(target, entry.name)
+                            file.parentFile?.mkdirs()
+                            file.outputStream().use { tar.copyTo(it) }
+                        }
                     }
                 }
+                if (!hasPrefs || (BackupPart.Keys in info.parts) != File(target, KEYS).isFile) throw NotABackup()
+                while (gzip.read() >= 0) Unit
+                info
+            } else {
+                val foundParts = LinkedHashSet<BackupPart>()
+                val parsedPrefs = LinkedHashMap<String, Map<String, Any>>()
+                var entry: TarArchiveEntry? = first
+                while (entry != null) {
+                    if (entry.isFile) {
+                        extractLegacyEntry(entry.name, tar, target, foundParts, parsedPrefs)
+                    }
+                    entry = tar.nextEntry
+                }
+                while (gzip.read() >= 0) Unit
+                finalizeLegacyStaging(target, foundParts, parsedPrefs)
             }
-            if (!hasPrefs || (BackupPart.Keys in info.parts) != File(target, KEYS).isFile) throw NotABackup()
-            while (gzip.read() >= 0) Unit
-            info
         }
     }
+
+    @WorkerThread
+    private fun unpackZip(
+        input: InputStream,
+        target: File,
+    ): BackupInfo {
+        val foundParts = LinkedHashSet<BackupPart>()
+        val parsedPrefs = LinkedHashMap<String, Map<String, Any>>()
+        ZipInputStream(input).use { zip ->
+            while (true) {
+                val entry = runCatching { zip.nextEntry }.getOrElse { throw NotABackup(it) } ?: break
+                if (!entry.isDirectory) {
+                    extractLegacyEntry(entry.name, zip, target, foundParts, parsedPrefs)
+                }
+                zip.closeEntry()
+            }
+        }
+        return finalizeLegacyStaging(target, foundParts, parsedPrefs)
+    }
+
+    private fun extractLegacyEntry(
+        rawName: String,
+        stream: InputStream,
+        target: File,
+        foundParts: MutableSet<BackupPart>,
+        parsedPrefs: MutableMap<String, Map<String, Any>>,
+    ) {
+        val clean = rawName.replace('\\', '/').trimStart('/').removePrefix("./")
+        val prefFile = clean.substringAfter("shared_prefs/", "")
+        if (prefFile.endsWith(".xml") && '/' !in prefFile) {
+            val prefName = prefFile.removeSuffix(".xml")
+            val spec = BackupContents.prefs[prefName]
+            if (spec != null) {
+                val xml = readBoundedText(stream) ?: return
+                val values = OmalauncherMigration.parseAndroidSharedPrefsXml(xml)
+                val kept = values.filterKeys { spec.partOf(it) != null }
+                if (kept.isNotEmpty()) {
+                    parsedPrefs[prefName] = kept
+                    kept.keys.mapNotNull(spec::partOf).forEach(foundParts::add)
+                }
+            }
+            return
+        }
+        val normalized = BackupContents.normalizeLegacyPath(clean) ?: return
+        val part = BackupPart.ofFile(normalized) ?: return
+        val out = File(target, "$FILES/$normalized")
+        out.parentFile?.mkdirs()
+        out.outputStream().use { stream.copyTo(it) }
+        foundParts += part
+    }
+
+    private fun readBoundedText(stream: InputStream): String? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val n = stream.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > MAX_JSON) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray().decodeToString()
+    }
+
+    private fun finalizeLegacyStaging(
+        target: File,
+        foundParts: Set<BackupPart>,
+        parsedPrefs: SavedPrefs,
+    ): BackupInfo {
+        if (foundParts.isEmpty()) throw NotABackup()
+        val info = BackupInfo(LEGACY_VERSION_CODE, "1.22 (Play Store / Legacy)", System.currentTimeMillis(), foundParts)
+        File(target, MANIFEST).writeText(encodeManifest(info))
+        File(target, PREFS).writeText(encodePrefs(parsedPrefs))
+        for (folder in foundParts.flatMap { it.folders }) File(target, "$FILES/$folder").mkdirs()
+        return info
+    }
+
+    @WorkerThread
+    fun filterStaging(
+        target: File,
+        selected: Set<BackupPart>,
+    ): BackupInfo {
+        val manifestFile = File(target, MANIFEST)
+        val current = info(manifestFile.readText())
+        val kept = current.parts.intersect(selected)
+        require(kept.isNotEmpty()) { "no backup parts selected" }
+        val dropped = current.parts - kept
+        val filesRoot = File(target, FILES)
+        for (root in dropped.flatMap { it.roots }) {
+            LauncherData.deleteTree(File(filesRoot, root))
+        }
+        if (BackupPart.Keys !in kept) File(target, KEYS).delete()
+        val prefsFile = File(target, PREFS)
+        if (prefsFile.isFile) {
+            prefsFile.writeText(encodePrefs(decodePrefs(prefsFile.readText(), kept)))
+        }
+        val updated = current.copy(parts = kept)
+        manifestFile.writeText(encodeManifest(updated))
+        return updated
+    }
+
+    fun encodeManifest(info: BackupInfo): String =
+        Versioned.write(
+            VERSION,
+            JSONObject()
+                .put("versionCode", info.versionCode)
+                .put("versionName", info.versionName)
+                .put("created", info.created)
+                .put("parts", JSONArray(info.parts.map { it.id })),
+        )
 
     fun info(text: String): BackupInfo =
         try {

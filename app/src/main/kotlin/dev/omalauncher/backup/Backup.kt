@@ -82,6 +82,8 @@ class Backup(
             }
         }
 
+    suspend fun probePlayStore(): PlayStoreSource = withContext(Dispatchers.IO) { OmalauncherMigration.probePlayStore(context) }
+
     @WorkerThread
     private fun linuxApps(): List<String> = (pacman.addedByUser() + LinuxAppList(context.filesDir).read()).distinct().sorted()
 
@@ -109,6 +111,57 @@ class Backup(
                     BackupJob.Exported
                 } catch (e: Exception) {
                     Log.e(TAG, "export failed", e)
+                    BackupJob.ExportFailed(e.message ?: e.toString())
+                }
+        }
+    }
+
+    fun exportPlayStoreBackup(
+        to: Uri,
+        parts: Set<BackupPart>,
+        versionName: String? = null,
+    ) {
+        if (busy || parts.isEmpty()) return
+        job = BackupJob.Exporting
+        scope.launch {
+            job =
+                try {
+                    withContext(Dispatchers.IO) {
+                        swap.clearStaging()
+                        if (!swap.staging.mkdirs()) throw IOException("can't create ${swap.staging}")
+                        try {
+                            val info = OmalauncherMigration.stageFromPlayStoreRoot(swap.staging, parts, versionName)
+                            val stagedFiles = File(swap.staging, BackupFile.FILES)
+                            val stagedPrefs =
+                                File(swap.staging, BackupFile.PREFS)
+                                    .takeIf { it.isFile }
+                                    ?.let { BackupFile.decodePrefs(it.readText(), info.parts) }
+                                    .orEmpty()
+                            val stagedLinuxApps =
+                                if (BackupPart.LinuxApps in info.parts) {
+                                    LinuxAppList(stagedFiles).read()
+                                } else {
+                                    null
+                                }
+                            val out = context.contentResolver.openOutputStream(to, "wt") ?: throw FileNotFoundException("$to")
+                            out.use {
+                                BackupFile.write(
+                                    it,
+                                    stagedFiles,
+                                    stagedPrefs,
+                                    info.copy(versionCode = BuildConfig.VERSION_CODE),
+                                    null,
+                                    stagedLinuxApps,
+                                )
+                            }
+                        } finally {
+                            runCatching { swap.clearStaging() }
+                        }
+                    }
+                    BackupJob.Exported
+                } catch (e: Exception) {
+                    Log.e(TAG, "play store export failed", e)
+                    withContext(Dispatchers.IO) { delete(to) }
                     BackupJob.ExportFailed(e.message ?: e.toString())
                 }
         }
@@ -161,19 +214,69 @@ class Backup(
         }
     }
 
+    fun readFolder(treeUri: Uri) {
+        if (busy) return
+        job = BackupJob.Reading
+        scope.launch {
+            job =
+                try {
+                    withContext(Dispatchers.IO) {
+                        swap.clearStaging()
+                        if (!swap.staging.mkdirs()) throw IOException("can't create ${swap.staging}")
+                        val info = OmalauncherMigration.stageFromDocumentTree(context, treeUri, swap.staging)
+                        BackupJob.Ready(info, if (BackupPart.Home in info.parts) WidgetMerge(context.filesDir, swap.staging).replaced() else emptyList())
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "can't read folder", e)
+                    withContext(Dispatchers.IO) { runCatching { swap.clearStaging() } }
+                    BackupJob.ImportFailed(e)
+                }
+        }
+    }
+
+    fun migrateFromPlayStore(
+        parts: Set<BackupPart>,
+        versionName: String? = null,
+    ) {
+        if (busy || parts.isEmpty()) return
+        job = BackupJob.Reading
+        scope.launch {
+            job =
+                try {
+                    withContext(Dispatchers.IO) {
+                        swap.clearStaging()
+                        if (!swap.staging.mkdirs()) throw IOException("can't create ${swap.staging}")
+                        val info = OmalauncherMigration.stageFromPlayStoreRoot(swap.staging, parts, versionName)
+                        BackupJob.Ready(info, if (BackupPart.Home in info.parts) WidgetMerge(context.filesDir, swap.staging).replaced() else emptyList())
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "can't migrate from play store", e)
+                    withContext(Dispatchers.IO) { runCatching { swap.clearStaging() } }
+                    BackupJob.ImportFailed(e)
+                }
+        }
+    }
+
     fun cancelImport() {
         if (job !is BackupJob.Ready) return
         job = BackupJob.Idle
         scope.launch(Dispatchers.IO) { runCatching { swap.clearStaging() } }
     }
 
-    fun import(password: String = "") {
+    fun import(
+        password: String = "",
+        selectedParts: Set<BackupPart>? = null,
+    ) {
         val ready = job as? BackupJob.Ready ?: return
+        val chosen = selectedParts?.intersect(ready.info.parts)?.takeIf { it.isNotEmpty() } ?: ready.info.parts
         job = BackupJob.Restarting
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    if (ready.asksPassword && password.isNotEmpty()) unlockKeys(password)
+                    if (chosen != ready.info.parts) {
+                        BackupFile.filterStaging(swap.staging, chosen)
+                    }
+                    if (BackupPart.Keys in chosen && password.isNotEmpty()) unlockKeys(password)
                     swap.commit()
                     proot.killAll()
                 }

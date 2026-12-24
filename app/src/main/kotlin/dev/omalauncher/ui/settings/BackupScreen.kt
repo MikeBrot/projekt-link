@@ -1,6 +1,8 @@
 package dev.omalauncher.ui.settings
 
 import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
 import android.widget.Toast
@@ -53,7 +55,9 @@ import dev.omalauncher.backup.BackupKeys
 import dev.omalauncher.backup.BackupPart
 import dev.omalauncher.backup.NewerBackup
 import dev.omalauncher.backup.NotABackup
+import dev.omalauncher.backup.PlayStoreSource
 import dev.omalauncher.backup.SwapOutcome
+import dev.omalauncher.storage.showingStorage
 import dev.omalauncher.theme.LauncherStyle
 import dev.omalauncher.theme.Palette
 import dev.omalauncher.ui.BracketAction
@@ -68,6 +72,27 @@ import java.text.DateFormat
 import java.time.LocalDate
 import java.util.Date
 
+private class CreateBackupDocument : ActivityResultContracts.CreateDocument("application/gzip") {
+    override fun createIntent(
+        context: Context,
+        input: String,
+    ): Intent = super.createIntent(context, input).showingStorage()
+}
+
+private class OpenBackupDocument : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(
+        context: Context,
+        input: Array<String>,
+    ): Intent = super.createIntent(context, input).showingStorage()
+}
+
+private class OpenMigrationFolder : ActivityResultContracts.OpenDocumentTree() {
+    override fun createIntent(
+        context: Context,
+        input: Uri?,
+    ): Intent = super.createIntent(context, input).showingStorage()
+}
+
 @Composable
 fun BackupScreen(
     runtime: Runtime,
@@ -78,14 +103,25 @@ fun BackupScreen(
     val context = LocalContext.current
     val resources = LocalResources.current
     var picked by rememberSaveable { mutableStateOf(BackupPart.entries - BackupPart.Keys) }
+    var migratePicked by rememberSaveable { mutableStateOf(BackupPart.entries - BackupPart.Keys) }
     var toLock by rememberSaveable { mutableStateOf<Uri?>(null) }
     val sizes by produceState(emptyMap<BackupPart, Long>()) { value = backup.sizes() }
-    val none = setOf(BackupPart.Keys, BackupPart.LinuxApps).filterTo(HashSet()) { sizes[it] == 0L }
+    val playStore by produceState<PlayStoreSource?>(null) { value = backup.probePlayStore() }
+    val none = setOf(BackupPart.Keys, BackupPart.LinuxApps, BackupPart.Workspace).filterTo(HashSet()) { sizes[it] == 0L }
     val chosen = picked.toSet() - none
-    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { to ->
-        if (BackupPart.Keys in chosen) toLock = to else to?.let { backup.export(it, chosen) }
-    }
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(backup::read) }
+    val migrateAvailable = playStore?.availableParts.orEmpty()
+    val migrateChosen = migratePicked.toSet().intersect(migrateAvailable)
+
+    val create =
+        rememberLauncherForActivityResult(CreateBackupDocument()) { to ->
+            if (BackupPart.Keys in chosen) toLock = to else to?.let { backup.export(it, chosen) }
+        }
+    val createPlayStoreBackup =
+        rememberLauncherForActivityResult(CreateBackupDocument()) { to ->
+            to?.let { backup.exportPlayStoreBackup(it, migrateChosen, playStore?.versionName) }
+        }
+    val open = rememberLauncherForActivityResult(OpenBackupDocument()) { it?.let(backup::read) }
+    val openFolder = rememberLauncherForActivityResult(OpenMigrationFolder()) { it?.let(backup::readFolder) }
 
     fun <T> ActivityResultLauncher<T>.pick(input: T) {
         try {
@@ -98,8 +134,40 @@ fun BackupScreen(
     OverlayPanel(stringResource(R.string.backup_title), onDismiss, contentWidth = ReadingWidth, scrollsUnderBars = true) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(LocalPanelScrollEnd.current), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Outcome(Backup.outcomeAtStart)
+            BackupCard(stringResource(R.string.backup_migrate_title)) {
+                val ps = playStore
+                when {
+                    ps == null -> Note(stringResource(R.string.backup_reading))
+                    ps.installed && ps.hasRootAccess -> {
+                        Note(stringResource(R.string.backup_migrate_detected_root, ps.versionName ?: "1.22"), Palette.accent)
+                        for (part in BackupPart.entries - BackupPart.Keys) {
+                            val sz = ps.sizes[part] ?: 0L
+                            val has = sz > 0L
+                            PartRow(part, sz, part in migrateChosen, enabled = has) { on ->
+                                migratePicked = migratePicked.toggled(part, on)
+                            }
+                        }
+                        if (migrateChosen.isNotEmpty() && job != BackupJob.Reading && job != BackupJob.Exporting) {
+                            BracketAction(stringResource(R.string.backup_migrate_transfer), Palette.accent) {
+                                backup.migrateFromPlayStore(migrateChosen, ps.versionName)
+                            }
+                            BracketAction(stringResource(R.string.backup_migrate_backup), Palette.accent) {
+                                createPlayStoreBackup.pick("omalauncher-1.22-${LocalDate.now()}.tar.gz")
+                            }
+                        }
+                    }
+                    ps.installed -> Note(stringResource(R.string.backup_migrate_detected_noroot, ps.versionName ?: "1.22"))
+                    else -> Note(stringResource(R.string.backup_migrate_not_found))
+                }
+                if (job != BackupJob.Reading && job != BackupJob.Restarting) {
+                    BracketAction(stringResource(R.string.backup_import_folder), Palette.accent) {
+                        openFolder.pick(null)
+                    }
+                }
+            }
             BackupCard(stringResource(R.string.backup_export)) {
                 Note(stringResource(R.string.backup_export_about))
+                Note(stringResource(R.string.backup_export_where), Palette.accent)
                 for (part in BackupPart.entries) {
                     PartRow(part, sizes[part], part in chosen, enabled = part !in none) { on -> picked = picked.toggled(part, on) }
                 }
@@ -120,14 +188,17 @@ fun BackupScreen(
                     BackupJob.Restarting -> Note(stringResource(R.string.backup_restarting), Palette.accent)
                     else -> {
                         if (job is BackupJob.ImportFailed) Note(importError(job.error), Palette.red)
-                        BracketAction(stringResource(R.string.backup_import), Palette.accent) { open.pick(arrayOf("*/*")) }
+                        BracketAction(stringResource(R.string.backup_import_file), Palette.accent) { open.pick(arrayOf("*/*")) }
+                        BracketAction(stringResource(R.string.backup_import_folder), Palette.accent) { openFolder.pick(null) }
                     }
                 }
             }
         }
     }
     if (job is BackupJob.Ready) {
-        ImportDialog(job, onDismiss = backup::cancelImport, onImport = backup::import)
+        ImportDialog(job, onDismiss = backup::cancelImport) { password, selectedParts ->
+            backup.import(password, selectedParts)
+        }
     }
     toLock?.let { to ->
         NewPasswordDialog(
@@ -167,7 +238,7 @@ private fun List<BackupPart>.toggled(
     on: Boolean,
 ) = when {
     on && part == BackupPart.Keys -> (this + BackupPart.Home + part).distinct()
-    on -> this + part
+    on -> (this + part).distinct()
     part == BackupPart.Home -> this - part - BackupPart.Keys
     else -> this - part
 }
@@ -176,22 +247,37 @@ private fun List<BackupPart>.toggled(
 private fun ImportDialog(
     ready: BackupJob.Ready,
     onDismiss: () -> Unit,
-    onImport: (String) -> Unit,
+    onImport: (String, Set<BackupPart>) -> Unit,
 ) {
+    var selected by remember(ready.info) { mutableStateOf(ready.info.parts.toList()) }
     var confirmed by remember { mutableStateOf(ready.wrongPassword) }
+    val active = selected.toSet().intersect(ready.info.parts)
     if (confirmed) {
-        KeysPasswordDialog(ready.wrongPassword, onDismiss, onImport)
+        KeysPasswordDialog(ready.wrongPassword, onDismiss) { password -> onImport(password, active) }
         return
     }
-    val replaced = if (ready.replacedWidgets.isEmpty()) "" else "\n\n" + stringResource(R.string.backup_replaced, ready.replacedWidgets.joinToString(", "))
+    val replaced = if (ready.replacedWidgets.isEmpty() || BackupPart.Home !in active) "" else "\n\n" + stringResource(R.string.backup_replaced, ready.replacedWidgets.joinToString(", "))
     DialogFrame(onDismiss) {
-        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             BasicText(stringResource(R.string.backup_confirm_title), style = Mono.copy(fontSize = TextSize.Title))
-            BasicText(describe(ready.info) + replaced + "\n\n" + stringResource(R.string.backup_import_about), style = Mono.copy(color = Palette.muted))
+            BasicText(describe(ready.info) + replaced, style = Mono.copy(color = Palette.muted))
+            if (ready.info.parts.size > 1) {
+                BasicText(stringResource(R.string.backup_import_choose), style = Mono.copy(color = Palette.foreground, fontSize = TextSize.Small))
+                for (part in BackupPart.entries.filter { it in ready.info.parts }) {
+                    PartRow(part, null, part in active, enabled = true) { on ->
+                        selected = selected.toggled(part, on)
+                    }
+                }
+            }
+            BasicText(stringResource(R.string.backup_import_about), style = Mono.copy(color = Palette.muted, fontSize = TextSize.Small))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             BracketAction(stringResource(R.string.files_cancel), Palette.muted, onClick = onDismiss)
-            BracketAction(stringResource(R.string.backup_import), Palette.red) { if (ready.asksPassword) confirmed = true else onImport("") }
+            if (active.isNotEmpty()) {
+                BracketAction(stringResource(R.string.backup_import), Palette.red) {
+                    if (BackupPart.Keys in active) confirmed = true else onImport("", active)
+                }
+            }
         }
     }
 }
@@ -280,6 +366,7 @@ private val BackupPart.title
             BackupPart.Style -> R.string.backup_part_style
             BackupPart.Settings -> R.string.backup_part_settings
             BackupPart.LinuxApps -> R.string.backup_part_linux_apps
+            BackupPart.Workspace -> R.string.backup_part_workspace
         }
 
 private val BackupPart.about
@@ -290,6 +377,7 @@ private val BackupPart.about
             BackupPart.Style -> R.string.backup_part_style_about
             BackupPart.Settings -> R.string.backup_part_settings_about
             BackupPart.LinuxApps -> R.string.backup_part_linux_apps_about
+            BackupPart.Workspace -> R.string.backup_part_workspace_about
         }
 
 @Composable
