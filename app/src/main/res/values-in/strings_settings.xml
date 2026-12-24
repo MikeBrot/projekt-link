@@ -149,4 +149,16 @@
     <string name="backup_part_linux_apps_about">daftar yang kamu instal. setelah impor, setelan › paket bisa menginstalnya lagi.</string>
     <string name="backup_part_none">tidak ada</string>
     <string name="settings_packages_missing">%1$d belum terinstal. ketuk untuk menginstal</string>
+    <string name="backup_part_workspace">linux workspace (/root)</string>
+    <string name="backup_part_workspace_about">your files, notebooks, scripts and projects in /root (skips caches and node_modules)</string>
+    <string name="backup_export_where">save to google drive, sd card or internal storage</string>
+    <string name="backup_import_file">import backup (.tar.gz / .zip)</string>
+    <string name="backup_import_folder">import from folder (workspace / sd / drive)</string>
+    <string name="backup_import_choose">choose what to import:</string>
+    <string name="backup_migrate_title">migrate from omalauncher (play store 1.22)</string>
+    <string name="backup_migrate_detected_root">omalauncher %1$s found with direct root access. pick the data to transfer into projekt-link or save to google drive, sd card or internal storage.</string>
+    <string name="backup_migrate_detected_noroot">omalauncher %1$s found. without root, android isolates its app folder: export from omalauncher\'s terminal (export-playstore-1.22.sh) or pick its backup/workspace folder below.</string>
+    <string name="backup_migrate_not_found">play store omalauncher is not installed here. you can still import any 1.22 or 2.x backup file or workspace folder from google drive, sd card or internal storage.</string>
+    <string name="backup_migrate_transfer">transfer to projekt-link</string>
+    <string name="backup_migrate_backup">backup 1.22 to drive / sd / internal</string>
 </resources>
